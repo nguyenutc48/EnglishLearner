@@ -7,7 +7,7 @@ import { api } from './routes.js';
 import { health } from './ollama.js';
 import { warmUp } from './lessons.js';
 import { db } from './db.js';
-import { build, renderIndex, renderSw } from './build.js';
+import { build, renderIndex, renderSw, renderJs } from './build.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -37,6 +37,12 @@ app.get('/version.json', (_req, res) => {
 });
 const sendIndex = (_req, res) => res.type('html').setHeader('Cache-Control', NO_STORE).send(renderIndex());
 app.get(['/', '/index.html'], sendIndex);
+app.get(/^\/(js\/.+\.js)$/, (req, res, next) => {
+  const src = renderJs(req.params[0]);
+  if (src == null) return next();
+  res.type('application/javascript').setHeader('Cache-Control', NO_STORE);
+  res.send(src);
+});
 
 app.use(
   express.static(pub, {

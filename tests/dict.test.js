@@ -51,3 +51,12 @@ test('index.html giữ nguyên tên biến window.APP_BUILD (không bị thay nh
   assert.ok(html.includes(`var B = '${build.id}';`));
   assert.ok(!html.includes(`window.${build.id}`));
 });
+
+test('import tương đối trong module JS được gắn ?v=build (chống trộn file cũ/mới)', async () => {
+  const { renderJs } = await import('../server/build.js');
+  const main = renderJs('js/main.js');
+  assert.match(main, new RegExp(`from '\\./ui\\.js\\?v=${build.id}'`));
+  assert.match(main, new RegExp(`import\\('\\./views/dict\\.js\\?v=${build.id}'\\)`));
+  assert.equal(renderJs('js/../server/db.js'), null);
+  assert.ok(renderSw().includes(`/js/speech.js?v=${build.id}`));
+});

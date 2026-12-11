@@ -29,9 +29,18 @@ function compute() {
   }
   let version = '0.0.0';
   try { version = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version; } catch { /* */ }
-  const shell = ['/', ...files.filter((f) => f !== 'sw.js' && f !== 'index.html').map((f) => `/${f}`)];
+  const id = process.env.BUILD_ID || h.digest('hex').slice(0, 10);
+  // Mọi import tương đối giữa các module JS được gắn ?v=<build> => địa chỉ file đổi theo từng bản,
+  // nên cache cũ (service worker, trình duyệt, CDN/Cloudflare) không thể trộn file cũ với file mới.
+  const js = new Map();
+  for (const f of files.filter((x) => x.startsWith('js/') && x.endsWith('.js'))) {
+    const src = fs.readFileSync(path.join(pub, f), 'utf8');
+    js.set(f, src.replace(/(['"])(\.{1,2}\/[^'"\n]+?\.js)\1/g, `$1$2?v=${id}$1`));
+  }
+  const shell = ['/', ...files.filter((f) => f !== 'sw.js' && f !== 'index.html').map((f) => (js.has(f) ? `/${f}?v=${id}` : `/${f}`))];
   return {
-    id: process.env.BUILD_ID || h.digest('hex').slice(0, 10),
+    id,
+    js,
     version,
     shell,
     startedAt: new Date().toISOString(),
@@ -45,3 +54,6 @@ export const build = compute();
 export const renderIndex = () => build.indexHtml.replaceAll('__BUILD__', build.id).replaceAll('__VERSION__', build.version);
 export const renderSw = () =>
   build.swTemplate.replaceAll('__BUILD__', build.id).replace('__SHELL__', JSON.stringify(build.shell));
+
+/** Nội dung module JS đã gắn ?v=build vào các import tương đối (null nếu không phải module của app). */
+export const renderJs = (rel) => build.js.get(rel) ?? null;
