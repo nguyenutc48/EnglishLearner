@@ -216,6 +216,27 @@ textarea.input { resize: vertical; min-height: 84px; line-height: 1.5; }
 @keyframes slideUp { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 .bottom-bar { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
 .bottom-bar .btn { flex: 1; min-width: 130px; }
+
+/* ---------- Thanh nút kiểu Duolingo: luôn dính đáy màn hình, nằm ngay trên bàn phím ảo ---------- */
+.player-top { position: sticky; top: 0; z-index: 25; background: var(--bg); margin: 0 -14px; padding: calc(8px + env(safe-area-inset-top)) 14px 10px; }
+#app .bottom-bar {
+  position: sticky; bottom: 0; z-index: 20; margin: 18px -14px -28px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 2px solid var(--line); transform: translateY(calc(-1 * var(--kb, 0px)));
+  transition: background .2s, border-color .2s;
+}
+#app .bottom-bar.ok { background: var(--green-l); border-top-color: var(--green); }
+#app .bottom-bar.info { background: var(--blue-l); border-top-color: var(--blue); }
+#app .bottom-bar.warn { background: var(--orange-l); border-top-color: var(--orange); }
+#app .bottom-bar .btn { min-height: 52px; }
+body.kb-open #app .bottom-bar { padding-bottom: 10px; }
+.player-body { display: flex; flex-direction: column; min-height: calc(100vh - 78px - env(safe-area-inset-top)); min-height: calc(100dvh - 78px - env(safe-area-inset-top)); }
+.player-body > * { flex-shrink: 0; }
+#app .player-body > .bottom-bar, #app .player-body > .col > .bottom-bar { margin-top: auto; }
+.player-body > .col { flex: 1 1 auto; }
+body.kb-open .kb-hide { display: none !important; }
+body.kb-open #app { padding-bottom: 12px; }
+body.kb-open textarea.input { min-height: 64px; }
+@media (max-width: 480px) { textarea.input, .input { font-size: 16px; } /* iOS không tự phóng to khi chạm vào ô nhập */ }
 .vi-text { color: var(--ink2); font-style: italic; }
 .hint-mask { font-family: ui-monospace, Consolas, monospace; letter-spacing: 3px; font-size: 1.15rem; font-weight: 800; color: var(--blue-d); background: var(--blue-l); padding: 8px 12px; border-radius: 12px; word-break: break-word; }
 

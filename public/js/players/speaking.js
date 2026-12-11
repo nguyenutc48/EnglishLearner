@@ -2,6 +2,7 @@ import { h, toast, sfx } from '../ui.js';
 import { speak, stopSpeak, startRecognition, sttSupported, ttsSupported } from '../speech.js';
 import { firstMissing, scoreChip, romLine } from './common.js';
 import { getLang } from '../lang.js';
+import { onEnter } from '../keys.js';
 
 export default async function speaking(body, lesson, attempt, H) {
   const c = lesson.content;
@@ -98,7 +99,7 @@ export default async function speaking(body, lesson, attempt, H) {
       } catch (e) { toast(e.message, 'err'); sendBtn.disabled = false; sendBtn.textContent = 'Gửi'; busy = false; }
     }
     sendBtn.onclick = send;
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    onEnter(input, send, 'send');
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { skip: true });
@@ -125,8 +126,8 @@ export default async function speaking(body, lesson, attempt, H) {
       starters, hintBox,
       h('div', { class: 'mic-row' }, micBtn, h('div', { style: 'flex:1' }, input)),
       interim,
-      h('div', { class: 'row wrap' }, hintBtn, h('span', { class: 'spacer' }), sendBtn),
-      h('div', { class: 'center' }, skipBtn));
+      h('div', { class: 'center' }, skipBtn),
+      h('div', { class: 'bottom-bar' }, hintBtn, sendBtn));
     panel.replaceChildren(inputArea);
     setTimeout(() => input.focus(), 200);
     if (!sttSupported && i === 0) toast('Trình duyệt chưa hỗ trợ nhận dạng giọng nói — bạn có thể gõ câu trả lời (dùng Chrome/Edge để nói)', '');

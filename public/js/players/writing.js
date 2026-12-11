@@ -1,6 +1,7 @@
 import { h, toast, sfx, add } from '../ui.js';
 import { firstMissing, scoreChip, romLine } from './common.js';
 import { getLang } from '../lang.js';
+import { onEnter } from '../keys.js';
 
 export default async function writing(body, lesson, attempt, H) {
   const c = lesson.content;
@@ -32,8 +33,11 @@ export default async function writing(body, lesson, attempt, H) {
     const skipBtn = h('button', { class: 'link-btn' }, 'Xem đáp án mẫu (không có điểm)');
     const bottom = h('div', { class: 'bottom-bar' }, checkBtn, submitBtn);
 
+    // Enter = Kiểm tra (gợi ý, không chấm điểm); nút "Nộp câu" vẫn bấm riêng để chấm
+    onEnter(input, () => run('check'), 'send');
+
     const gl = c.glossary?.length
-      ? h('div', { class: 'col', style: 'gap:6px' }, h('div', { class: 'small muted' }, '📌 Từ gợi ý'),
+      ? h('div', { class: 'col kb-hide', style: 'gap:6px' }, h('div', { class: 'small muted' }, '📌 Từ gợi ý'),
         h('div', { class: 'glossary' }, c.glossary.map((g) => h('span', { class: 'chip blue', title: g.en }, `${g.vi} = ${g.en}${g.rom ? ` (${g.rom})` : ''}`))))
       : null;
 
@@ -130,7 +134,7 @@ export default async function writing(body, lesson, attempt, H) {
       h('h3', { style: 'margin:12px 0 6px' }, `Dịch sang ${LG.name.toLowerCase()}: `, h('span', { style: 'color:var(--orange-d)' }, `“${s.vi}”`)),
       input,
       h('div', { class: 'small muted', style: 'margin:4px 0 10px' }, '🔍 Kiểm tra: chỉ ra lỗi chính tả & hướng đi, không tự sửa câu của bạn. Nộp câu: tính điểm và hiện câu mẫu.'),
-      bottom, h('div', { class: 'center', style: 'margin-top:6px' }, skipBtn), out, h('div', { style: 'height:10px' }), mineBox);
+      h('div', { class: 'center', style: 'margin-top:6px' }, skipBtn), out, h('div', { style: 'height:10px' }), mineBox, bottom);
     if (review) {
       // câu đã làm: xem lại bản của mình, có thể sửa & nộp lại hoặc đi tiếp
       submitted = true;

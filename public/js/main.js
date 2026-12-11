@@ -4,6 +4,7 @@ import { stopSpeak } from './speech.js';
 import { initUpdates } from './update.js';
 import { initLookup, closeLookup } from './lookup.js';
 import { initLangs, setCurLang } from './lang.js';
+import { watchViewport, keepFocusedVisible } from './keys.js';
 
 /* ---------------- Trạng thái toàn cục ---------------- */
 export const state = { user: null, cur: null, installEvent: null };
@@ -101,6 +102,8 @@ async function route() {
   }
 }
 
+watchViewport();
+keepFocusedVisible();
 window.addEventListener('hashchange', route);
 window.addEventListener('unauthorized', () => {
   if (state.user) { state.user = false; toast('Phiên đăng nhập đã hết hạn', 'err'); navigate('/auth'); }

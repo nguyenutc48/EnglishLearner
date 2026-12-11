@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { h, modal, spinner, starsEl, confetti, sfx, pct } from '../ui.js';
 import { stopSpeak } from '../speech.js';
 import { skillName, getLang } from '../lang.js';
+import { lessonKeys } from '../keys.js';
 
 const PLAYERS = {
   listening: () => import('../players/listening.js'),
@@ -47,7 +48,7 @@ export default async function lessonView(root, ctx) {
   const { lesson, attempt } = data;
   const mod = await PLAYERS[skill]();
   const bar = h('i', { style: 'width:0%' });
-  const body = h('div');
+  const body = h('div', { class: 'player-body' });
   const exit = () => modal('Thoát bài học?', h('p', { class: 'muted' }, 'Tiến độ bài này được giữ trong 6 giờ, bạn có thể quay lại làm tiếp.'),
     (close) => [
       h('button', { class: 'btn ghost', onclick: close }, 'Ở lại'),
@@ -77,6 +78,7 @@ export default async function lessonView(root, ctx) {
     },
     ctx,
   };
+  ctx.onLeave(lessonKeys()); // Enter = nút chính, 1–9 = chọn đáp án
   await mod.default(body, lesson, attempt, helpers);
 }
 
