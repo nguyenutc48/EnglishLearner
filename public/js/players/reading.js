@@ -1,6 +1,6 @@
 import { h, toast, sfx, pct, fill } from '../ui.js';
 import { speak, stopSpeak, startRecognition, startRecording, sttSupported, recorderSupported } from '../speech.js';
-import { firstMissing, scoreChip } from './common.js';
+import { firstMissing, isDone, scoreChip } from './common.js';
 
 const norm = (w) => w.toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9']/g, '').replace(/^'+|'+$/g, '');
 const near = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a)));
@@ -15,7 +15,7 @@ export default async function reading(body, lesson, attempt, H) {
   let mic = null; let recog = null; let raf = 0; let url = null;
   H.ctx.onLeave(() => { cancelAnimationFrame(raf); recog?.abort(); mic?.cancel(); stopSpeak(); if (url) URL.revokeObjectURL(url); });
 
-  const readDone = !!attempt.steps[0];
+  const readDone = isDone(attempt.steps[0]);
   H.setProgress(readDone ? 1 : 0, total);
 
   /* ---------- 1. Xem trước ---------- */

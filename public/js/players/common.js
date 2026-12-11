@@ -1,8 +1,11 @@
 import { h } from '../ui.js';
 
-/** Bước đầu tiên chưa có bản ghi (để tiếp tục bài làm dở). */
+/** Bước đã hoàn thành (không tính bước mới chỉ "kiểm tra" nhưng chưa xong). */
+export const isDone = (st) => !!st && !!(st.done || st.revealed || st.answered || st.text);
+
+/** Bước đầu tiên chưa hoàn thành (để tiếp tục bài làm dở). */
 export function firstMissing(steps, n) {
-  for (let i = 0; i < n; i++) if (!steps[i]) return i;
+  for (let i = 0; i < n; i++) if (!isDone(steps[i])) return i;
   return n;
 }
 

@@ -6,14 +6,16 @@ export default async function writing(body, lesson, attempt, H) {
   const n = c.sentences.length;
   const mine = []; // câu tiếng Anh người học đã nộp
   for (let k = 0; k < n; k++) if (attempt.steps[k]?.text) mine[k] = attempt.steps[k].text;
-  let i = firstMissing(attempt.steps, n);
-  H.setProgress(i, n);
+  let frontier = firstMissing(attempt.steps, n); // câu đầu tiên chưa xong
+  let i = frontier; // câu đang xem (có thể quay lại các câu đã làm)
+  H.setProgress(frontier, n);
   if (i >= n) return H.finish();
 
   function draw() {
     const s = c.sentences[i];
     let busy = false;
     let submitted = false;
+    const review = i < frontier;
 
     const para = h('div', { class: 'vi-paragraph' }, c.sentences.map((x, k) => h('span', { class: `s ${k === i ? 'cur' : k < i ? 'done' : ''}` }, x.vi, ' ')));
     const input = h('textarea', {
@@ -64,9 +66,12 @@ export default async function writing(body, lesson, attempt, H) {
 
     function next() {
       i++;
-      H.setProgress(i, n);
       if (i >= n) H.finish(); else { body.replaceChildren(); draw(); }
     }
+    function back() { i--; body.replaceChildren(); draw(); }
+    function markDone() { frontier = Math.max(frontier, i + 1); H.setProgress(frontier, n); }
+    const nextLabel = () => (i + 1 >= n ? 'Hoàn thành' : 'Câu tiếp theo →');
+    const editAgain = () => { submitted = true; out.replaceChildren(); input.disabled = false; input.focus(); bottom.replaceChildren(checkBtn, submitBtn); submitBtn.textContent = 'Nộp lại (−5%)'; };
 
     async function run(mode) {
       const text = input.value.trim();
@@ -81,11 +86,12 @@ export default async function writing(body, lesson, attempt, H) {
         if (mode === 'submit') {
           submitted = true;
           mine[i] = text;
+          markDone();
           r.score >= 0.5 ? sfx.ok() : sfx.bad();
           skipBtn.classList.add('hidden');
           bottom.replaceChildren(
             h('button', { class: 'btn ghost', onclick: () => { submitted = false; out.replaceChildren(); input.focus(); bottom.replaceChildren(checkBtn, submitBtn); submitBtn.textContent = 'Nộp lại (−5%)'; skipBtn.classList.remove('hidden'); } }, '✏️ Sửa & nộp lại'),
-            h('button', { class: 'btn', onclick: next }, i + 1 >= n ? 'Hoàn thành' : 'Câu tiếp theo →'));
+            h('button', { class: 'btn', onclick: next }, nextLabel()));
         }
       } catch (e) { toast(e.message, 'err'); } finally {
         busy = false; checkBtn.disabled = submitBtn.disabled = false;
@@ -99,20 +105,28 @@ export default async function writing(body, lesson, attempt, H) {
         const r = await H.step(i, { reveal: true });
         out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
         mine[i] = r.reference;
-        bottom.replaceChildren(h('button', { class: 'btn block', onclick: next }, i + 1 >= n ? 'Hoàn thành' : 'Câu tiếp theo →'));
+        markDone();
+        bottom.replaceChildren(h('button', { class: 'btn block', onclick: next }, nextLabel()));
         skipBtn.classList.add('hidden'); input.disabled = true;
       } catch (e) { toast(e.message, 'err'); }
     };
 
     add(body,
-      h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n} · ${c.emoji} ${c.titleVi}`),
+      h('div', { class: 'row' }, h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n} · ${c.emoji} ${c.titleVi}`), h('span', { class: 'spacer' }),
+        i > 0 ? h('button', { class: 'btn sm ghost', onclick: back, 'aria-label': 'Quay lại câu trước' }, '‹ Câu trước') : null),
       h('div', { class: 'card', style: 'margin:8px 0 12px' }, para),
       gl,
       h('h3', { style: 'margin:12px 0 6px' }, `Dịch sang tiếng Anh: `, h('span', { style: 'color:var(--orange-d)' }, `“${s.vi}”`)),
       input,
       h('div', { class: 'small muted', style: 'margin:4px 0 10px' }, '🔍 Kiểm tra: chỉ ra lỗi chính tả & hướng đi, không tự sửa câu của bạn. Nộp câu: tính điểm và hiện câu mẫu.'),
       bottom, h('div', { class: 'center', style: 'margin-top:6px' }, skipBtn), out, h('div', { style: 'height:10px' }), mineBox);
-    input.focus();
+    if (review) {
+      // câu đã làm: xem lại bản của mình, có thể sửa & nộp lại hoặc đi tiếp
+      submitted = true;
+      input.disabled = true;
+      skipBtn.classList.add('hidden');
+      bottom.replaceChildren(h('button', { class: 'btn ghost', onclick: editAgain }, '✏️ Sửa & nộp lại'), h('button', { class: 'btn', onclick: next }, nextLabel()));
+    } else input.focus();
   }
   draw();
 }

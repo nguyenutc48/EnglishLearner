@@ -8,12 +8,17 @@ export default async function listening(body, lesson, attempt, H) {
   const n = sentences.length;
   const kids = lesson.level === 'kids';
   const baseRate = kids ? 0.85 : 1;
-  let i = firstMissing(attempt.steps, n);
-  H.setProgress(i, n);
+  // frontier = câu đầu tiên CHƯA xong; i = câu đang xem (có thể quay lại xem các câu đã làm)
+  let frontier = firstMissing(attempt.steps, n);
+  let i = frontier;
+  const mine = {};
+  for (let k = 0; k < n; k++) if (attempt.steps[k]?.answer) mine[k] = attempt.steps[k].answer;
+  H.setProgress(frontier, n);
   if (i >= n) return H.finish();
 
   function draw() {
     const s = sentences[i];
+    const review = i < frontier; // câu đã làm xong: chỉ xem lại
     let hints = 0;
     let busy = false;
     let finished = false;
@@ -71,16 +76,17 @@ export default async function listening(body, lesson, attempt, H) {
     function next() {
       stopPlay();
       i++;
-      H.setProgress(i, n);
       if (i >= n) H.finish(); else { body.replaceChildren(); draw(); }
     }
+    function back() { stopPlay(); i--; body.replaceChildren(); draw(); }
     function showDone(expected, vi, good) {
       finished = true;
+      if (!review) { frontier = Math.max(frontier, i + 1); H.setProgress(frontier, n); }
       input.disabled = true;
       hintBtn.classList.add('hidden'); revealBtn.classList.add('hidden'); hintBox.classList.add('hidden');
       bottom.replaceChildren(h('button', { class: 'btn block lg', onclick: next, autofocus: true }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục'));
       return h('div', { class: `feedback ${good ? 'good' : 'info'}` },
-        h('div', { class: 'ft' }, good ? (kids ? '🎉 Giỏi quá!' : '✅ Chính xác!') : '📖 Đáp án'),
+        h('div', { class: 'ft' }, review ? '📖 Câu bạn đã làm' : good ? (kids ? '🎉 Giỏi quá!' : '✅ Chính xác!') : '📖 Đáp án'),
         h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800', 'data-tap': 'en' }, expected),
         vi ? h('div', { class: 'vi-text' }, vi) : null,
         h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(expected, { rate: baseRate }) }, '🔊 Nghe lại')));
@@ -93,6 +99,7 @@ export default async function listening(body, lesson, attempt, H) {
       busy = true; checkBtn.disabled = true;
       try {
         const r = await H.step(i, { answer, hints });
+        mine[i] = answer;
         feedback.replaceChildren();
         if (r.perfect) {
           sfx.ok();
@@ -131,13 +138,19 @@ export default async function listening(body, lesson, attempt, H) {
       i === 0 && !Object.keys(attempt.steps).length
         ? h('div', { class: 'card tight row', style: 'margin-bottom:12px' }, h('span', { style: 'font-size:2rem' }, emoji), h('div', null, h('b', null, title), h('div', { class: 'small muted' }, titleVi)))
         : null,
-      h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n}`),
+      h('div', { class: 'row' }, h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n}`), h('span', { class: 'spacer' }),
+        i > 0 ? h('button', { class: 'btn sm ghost', onclick: back, 'aria-label': 'Quay lại câu trước' }, '‹ Câu trước') : null),
       h('h2', { style: 'margin:4px 0 6px' }, kids ? '👂 Nghe và gõ lại' : 'Nghe và gõ lại câu bạn nghe được'),
       h('div', { class: 'listen-box' },
         h('div', { class: 'listen-buttons' }, playBtn, slowBtn),
         roundInfo),
       hintBox, input, sub, feedback, bottom, settingsBox);
-    setTimeout(() => { play(baseRate, playBtn); }, 350);
+    if (review) {
+      input.value = mine[i] || '';
+      feedback.append(showDone(s.en, s.vi, true));
+    } else {
+      setTimeout(() => { play(baseRate, playBtn); }, 350);
+    }
   }
   draw();
 }

@@ -216,16 +216,19 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
     const expected = c.sentences[step].en;
     if (b.reveal) {
       st.revealed = true;
+      st.done = true;
       st.cap = 0.5;
       out = { expected, vi: c.sentences[step].vi, score: stepFinal(st) };
     } else {
       const d = dictationDiff(expected, maxLen(b.answer, 400));
       st.tries += 1;
       st.hints = Math.max(st.hints || 0, clamp(parseInt(b.hints, 10) || 0, 0, 3));
+      st.answer = maxLen(b.answer, 400);
       const pen = Math.min(0.3, 0.1 * st.hints) + Math.min(0.2, 0.05 * (st.tries - 1));
       const score = round2(Math.max(0, d.accuracy - pen));
       st.best = Math.max(st.best, score);
       const perfect = d.accuracy >= 0.999;
+      if (perfect) st.done = true; // câu chỉ "xong" khi gõ đúng hoặc xem đáp án; sai thì vào lại vẫn ở câu này
       out = { accuracy: d.accuracy, tokens: d.tokens, perfect, score: stepFinal(st), tries: st.tries };
       if (perfect) { out.expected = expected; out.vi = c.sentences[step].vi; }
     }
@@ -233,6 +236,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
     const s = c.sentences[step];
     if (b.reveal) {
       st.revealed = true;
+      st.done = true;
       st.cap = 0.2;
       out = { reference: s.en, alt: s.alt, score: stepFinal(st) };
     } else {
@@ -241,6 +245,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       const ev = await evaluateWriting({ lesson, step, text, level: lesson.level });
       if (b.mode === 'submit') {
         st.tries += 1;
+        st.done = true;
         const score = round2(Math.max(0, ev.score - Math.min(0.15, 0.05 * (st.tries - 1))));
         if (score >= st.best) st.text = text;
         st.best = Math.max(st.best, score);
@@ -254,6 +259,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
     const t = c.turns[step];
     if (b.skip) {
       st.revealed = true;
+      st.done = true;
       st.cap = 0.1;
       out = { sample: t.sample, score: stepFinal(st) };
     } else {
@@ -261,6 +267,8 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       if (text.length < 2) throw new HttpError(400, 'Hãy nói hoặc gõ câu trả lời của bạn');
       const ev = await evaluateSpeaking({ lesson, step, text, level: lesson.level });
       st.tries += 1;
+      st.done = true;
+      st.answer = text;
       st.hint = st.hint || !!b.hint;
       const pen = (st.hint ? 0.1 : 0) + Math.min(0.2, 0.1 * (st.tries - 1));
       const score = round2(Math.max(0, ev.score - pen));
@@ -281,6 +289,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
         st.self = true;
       } else throw new HttpError(400, 'Thiếu bản ghi giọng đọc');
       st.tries += 1;
+      st.done = true;
       const score = round2(Math.max(0, Math.min(st.self ? 0.6 : 1, cov) - Math.min(0.15, 0.05 * (st.tries - 1))));
       st.best = Math.max(st.best, score);
       out = { coverage: round2(cov), matched, score: stepFinal(st), self: !!st.self, tries: st.tries };
@@ -289,6 +298,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       if (st.answered) throw new HttpError(409, 'Câu hỏi này đã được trả lời');
       const choice = parseInt(b.choice, 10);
       st.answered = true;
+      st.done = true;
       st.choice = choice;
       st.best = choice === q.answer ? 1 : 0;
       out = { correct: choice === q.answer, answer: q.answer, score: st.best };
