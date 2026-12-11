@@ -1,0 +1,117 @@
+import { h, toast, sfx, add } from '../ui.js';
+import { speak, stopSpeak, ttsSupported } from '../speech.js';
+import { firstMissing, maskHint } from './common.js';
+
+export default async function listening(body, lesson, attempt, H) {
+  const { sentences, title, titleVi, emoji } = lesson.content;
+  const n = sentences.length;
+  const kids = lesson.level === 'kids';
+  const baseRate = kids ? 0.85 : 1;
+  let i = firstMissing(attempt.steps, n);
+  H.setProgress(i, n);
+  if (i >= n) return H.finish();
+
+  function draw() {
+    const s = sentences[i];
+    let hints = 0;
+    let busy = false;
+    let finished = false;
+
+    const input = h('textarea', {
+      class: 'input', rows: kids ? 2 : 3, placeholder: 'Gõ lại câu bạn nghe được…', autocomplete: 'off', autocapitalize: 'off',
+      autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Câu bạn nghe được', style: kids ? 'font-size:1.3rem' : '',
+    });
+    const play = (rate) => { if (!ttsSupported) return toast('Trình duyệt không hỗ trợ đọc giọng nói', 'err'); speak(s.en, { rate }); input.focus(); };
+    const feedback = h('div');
+    const hintBox = h('div', { class: 'hint-mask hidden' });
+    const checkBtn = h('button', { class: 'btn block lg' }, 'Kiểm tra');
+    const hintBtn = h('button', { class: 'btn ghost', title: 'Gợi ý (trừ 10% điểm câu này)' }, '💡 Gợi ý');
+    const revealBtn = h('button', { class: 'btn ghost hidden' }, 'Xem đáp án');
+    const bottom = h('div', { class: 'bottom-bar' }, checkBtn);
+    const sub = h('div', { class: 'row wrap' }, hintBtn, revealBtn);
+
+    hintBtn.onclick = () => {
+      if (hints >= 3) return;
+      hints++;
+      hintBox.textContent = maskHint(s.en, hints);
+      hintBox.classList.remove('hidden');
+      hintBtn.textContent = hints >= 3 ? '💡 Hết gợi ý' : `💡 Gợi ý (${hints}/3)`;
+      if (hints >= 3) hintBtn.disabled = true;
+    };
+
+    function next() {
+      stopSpeak();
+      i++;
+      H.setProgress(i, n);
+      if (i >= n) H.finish(); else { body.replaceChildren(); draw(); }
+    }
+    function showDone(expected, vi, good) {
+      finished = true;
+      input.disabled = true;
+      hintBtn.classList.add('hidden'); revealBtn.classList.add('hidden'); hintBox.classList.add('hidden');
+      bottom.replaceChildren(h('button', { class: 'btn block lg', onclick: next, autofocus: true }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục'));
+      return h('div', { class: `feedback ${good ? 'good' : 'info'}` },
+        h('div', { class: 'ft' }, good ? (kids ? '🎉 Giỏi quá!' : '✅ Chính xác!') : '📖 Đáp án'),
+        h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800' }, expected),
+        vi ? h('div', { class: 'vi-text' }, vi) : null,
+        h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(expected, { rate: baseRate }) }, '🔊 Nghe lại')));
+    }
+
+    async function check() {
+      if (busy || finished) return;
+      if (finished) return next();
+      const answer = input.value.trim();
+      if (!answer) { input.classList.add('shake'); setTimeout(() => input.classList.remove('shake'), 400); return; }
+      busy = true; checkBtn.disabled = true;
+      try {
+        const r = await H.step(i, { answer, hints });
+        feedback.replaceChildren();
+        if (r.perfect) {
+          sfx.ok();
+          feedback.append(showDone(r.expected, r.vi, true));
+        } else {
+          sfx.bad();
+          const diff = h('div', { class: 'diff' }, r.tokens.map((t) => {
+            if (t.t === 'ok') return h('span', { class: 'ok' }, t.got);
+            if (t.t === 'typo') return h('span', { class: 'typo' }, t.got, h('small', null, `→ ${t.exp}`));
+            if (t.t === 'wrong') return h('span', { class: 'wrong' }, t.got, h('small', null, '✗'));
+            if (t.t === 'extra') return h('span', { class: 'extra' }, t.got);
+            return h('span', { class: 'missing' }, '＿＿');
+          }));
+          const miss = r.tokens.filter((t) => t.t === 'missing').length;
+          feedback.append(h('div', { class: 'feedback mid' },
+            h('div', { class: 'ft' }, `Gần đúng rồi! ${Math.round(r.accuracy * 100)}%`),
+            diff,
+            h('div', { class: 'small' }, `🟩 đúng · 🟧 sai chính tả · 🟥 sai/thừa${miss ? ` · ⬜ thiếu ${miss} từ` : ''}. Nghe lại và sửa nhé!`)));
+          revealBtn.classList.remove('hidden');
+          checkBtn.textContent = 'Kiểm tra lại';
+          input.focus();
+        }
+      } catch (e) { toast(e.message, 'err'); } finally { busy = false; checkBtn.disabled = false; }
+    }
+    checkBtn.onclick = check;
+    revealBtn.onclick = async () => {
+      try {
+        const r = await H.step(i, { reveal: true });
+        feedback.replaceChildren(showDone(r.expected, r.vi, false));
+        sfx.bad();
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); check(); } });
+
+    add(body,
+      i === 0 && !Object.keys(attempt.steps).length
+        ? h('div', { class: 'card tight row', style: 'margin-bottom:12px' }, h('span', { style: 'font-size:2rem' }, emoji), h('div', null, h('b', null, title), h('div', { class: 'small muted' }, titleVi)))
+        : null,
+      h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n}`),
+      h('h2', { style: 'margin:4px 0 6px' }, kids ? '👂 Nghe và gõ lại' : 'Nghe và gõ lại câu bạn nghe được'),
+      h('div', { class: 'listen-box' },
+        h('div', { class: 'listen-buttons' },
+          h('button', { class: `icon-btn big`, onclick: () => play(baseRate), 'aria-label': 'Nghe câu' }, '🔊'),
+          h('button', { class: 'icon-btn slow', onclick: () => play(0.55), 'aria-label': 'Nghe chậm', title: 'Nghe chậm' }, '🐢')),
+        h('div', { class: 'small muted' }, 'Nghe bao nhiêu lần tuỳ thích — không bị trừ điểm')),
+      hintBox, input, sub, feedback, bottom);
+    setTimeout(() => { play(baseRate); }, 350);
+  }
+  draw();
+}

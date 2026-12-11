@@ -1,0 +1,76 @@
+import { api } from '../api.js';
+import { h, toast, prefs, savePrefs, modal } from '../ui.js';
+import { englishVoices, speak, ttsSupported, sttSupported, recorderSupported } from '../speech.js';
+
+export default async function profile(root, ctx) {
+  const d = await api.get('/stats');
+  const { cur } = ctx.state;
+  ctx.setUser(d.user);
+  const u = d.user;
+  const max = Math.max(1, ...d.last14.map((x) => x.xp));
+  const today = d.last14[d.last14.length - 1].day;
+  const nextLg = u.nextLeague;
+
+  const bars = h('div', { class: 'bars' }, d.last14.map((x) => h('div', { class: x.xp ? (x.day === today ? 'today' : 'on') : '', style: `height:${Math.max(4, (x.xp / max) * 100)}%`, title: `${x.day}: ${x.xp} XP` })));
+
+  const name = h('input', { class: 'input', value: u.displayName, maxlength: 24 });
+  const goal = h('select', { class: 'input' }, [20, 40, 60, 100, 150, 250].map((g) => h('option', { value: g, selected: g === u.dailyGoal }, `${g} XP / ngày${g === 20 ? ' (nhẹ nhàng)' : g === 40 ? ' (vừa)' : g === 100 ? ' (chăm chỉ)' : g >= 150 ? ' (thử thách)' : ''}`)));
+  let avatar = u.avatar;
+  const avs = h('div', { class: 'avatar-grid' });
+  const drawAv = () => avs.replaceChildren(...cur.avatars.map((a) => h('button', { type: 'button', class: a === avatar ? 'on' : '', onclick: () => { avatar = a; drawAv(); } }, a)));
+  drawAv();
+  const level = h('select', { class: 'input' }, cur.levels.map((l) => h('option', { value: l.id, selected: l.id === u.level }, `${l.emoji} ${l.name} (${l.cefr})`)));
+
+  const voices = englishVoices();
+  const voiceSel = h('select', { class: 'input', onchange: (e) => { prefs.voice = e.target.value; savePrefs(); } },
+    h('option', { value: '' }, 'Tự chọn giọng tốt nhất'), voices.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === prefs.voice }, `${v.name} (${v.lang})`)));
+  const rate = h('input', { type: 'range', min: 0.6, max: 1.3, step: 0.05, value: prefs.rate, oninput: (e) => { prefs.rate = Number(e.target.value); savePrefs(); } });
+  const sound = h('input', { type: 'checkbox', checked: prefs.sound, onchange: (e) => { prefs.sound = e.target.checked; savePrefs(); } });
+
+  root.append(
+    h('div', { class: 'topbar' }, h('div', { class: 'title' }, '👤 Hồ sơ')),
+    h('div', { class: 'card row' }, h('div', { class: 'avatar' }, u.avatar),
+      h('div', { style: 'flex:1;min-width:0' }, h('h2', null, u.displayName), h('div', { class: 'small muted' }, `@${u.username}`)),
+      h('span', { class: 'chip purple' }, `${u.league.emoji} ${u.league.name}`)),
+    h('div', { style: 'height:12px' }),
+    h('div', { class: 'kv' },
+      h('div', { class: 'card' }, h('div', { class: 'v' }, `🔥 ${u.streak}`), h('div', { class: 'small muted' }, `Chuỗi ngày (kỷ lục ${u.bestStreak})`)),
+      h('div', { class: 'card' }, h('div', { class: 'v' }, `⚡ ${u.totalXp}`), h('div', { class: 'small muted' }, nextLg ? `Còn ${nextLg.min - u.totalXp} XP lên ${nextLg.emoji} ${nextLg.name}` : 'Tổng XP')),
+      h('div', { class: 'card' }, h('div', { class: 'v' }, `📅 ${d.weekXp}`), h('div', { class: 'small muted' }, 'XP tuần này')),
+      h('div', { class: 'card' }, h('div', { class: 'v' }, `🧊 ${u.freezes}`), h('div', { class: 'small muted' }, 'Băng bảo vệ chuỗi'))),
+    h('h3', { style: 'margin:18px 0 8px' }, 'XP 14 ngày gần đây'), h('div', { class: 'card' }, bars),
+    h('h3', { style: 'margin:18px 0 8px' }, 'Kỹ năng'),
+    h('div', { class: 'col' }, cur.skills.map((s) => { const b = d.bySkill[s.id]; return h('div', { class: 'card tight' }, h('div', { class: 'row' }, h('span', { style: 'font-size:1.5rem' }, s.emoji), h('b', null, s.name), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, `${b.done} bài · TB ${b.avg}%`)), h('div', { class: 'progress-bar', style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, b.avg)}%;background:${s.color}` }))); })),
+    h('h3', { style: 'margin:18px 0 8px' }, `Huy hiệu (${d.badges.filter((b) => b.earned).length}/${d.badges.length})`),
+    h('div', { class: 'badge-grid' }, d.badges.map((b) => h('div', { class: `badge ${b.earned ? '' : 'off'}`, title: b.desc }, h('div', { class: 'em' }, b.emoji), h('div', { class: 'n' }, b.name), h('div', { class: 'small muted' }, b.desc)))),
+    h('h3', { style: 'margin:18px 0 8px' }, 'Cài đặt'),
+    h('div', { class: 'card col' },
+      h('div', { class: 'field' }, h('label', null, 'Tên hiển thị'), name),
+      h('div', { class: 'field' }, h('label', null, 'Ảnh đại diện'), avs),
+      h('div', { class: 'field' }, h('label', null, 'Cấp độ chính'), level),
+      h('div', { class: 'field' }, h('label', null, 'Mục tiêu hằng ngày'), goal),
+      h('button', { class: 'btn block', onclick: async () => {
+        try {
+          const r = await api.patch('/me', { displayName: name.value, avatar, level: level.value, dailyGoal: Number(goal.value) });
+          ctx.setUser(r.user); sessionStorage.removeItem('el_level'); toast('Đã lưu', 'ok');
+          document.body.classList.toggle('kids', r.user.level === 'kids');
+        } catch (e) { toast(e.message, 'err'); }
+      } }, 'Lưu thay đổi')),
+    h('div', { style: 'height:12px' }),
+    h('div', { class: 'card col' },
+      h('h3', null, '🔊 Âm thanh & giọng đọc'),
+      ttsSupported ? null : h('div', { class: 'warn-box' }, 'Trình duyệt này không hỗ trợ đọc văn bản (TTS).'),
+      h('div', { class: 'field' }, h('label', null, 'Giọng đọc tiếng Anh'), voiceSel),
+      h('div', { class: 'field' }, h('label', null, `Tốc độ đọc: ×${prefs.rate}`), rate),
+      h('label', { class: 'row' }, sound, 'Âm thanh hiệu ứng'),
+      h('button', { class: 'btn ghost', onclick: () => speak('Hello! Welcome to English Learner. Let us practise together.') }, '▶ Nghe thử'),
+      h('div', { class: 'small muted' },
+        `Ghi âm: ${recorderSupported ? '✅' : '❌'} · Nhận dạng giọng nói: ${sttSupported ? '✅' : '❌ (dùng Chrome/Edge để chấm bài Đọc & Nói bằng giọng)'} · Micro cần mở qua localhost hoặc HTTPS.`)),
+    h('div', { style: 'height:12px' }),
+    h('div', { class: 'col' },
+      h('button', { class: 'btn ghost', onclick: () => modal('Về ứng dụng', h('div', { class: 'small col' },
+        h('p', null, 'English Learner chạy hoàn toàn trên máy của bạn: AI Ollama tạo bài và chấm Viết/Nói, trình duyệt đọc và nhận dạng giọng nói.'),
+        h('p', null, 'Các bài học được lưu lại sau khi tạo: mọi người học cùng một bài số N, nên xếp hạng công bằng.'))) }, 'ⓘ Về ứng dụng'),
+      h('button', { class: 'btn red', onclick: async () => { await api.post('/logout'); ctx.setUser(false); ctx.navigate('/auth'); } }, 'Đăng xuất')),
+  );
+}

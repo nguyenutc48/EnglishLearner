@@ -1,0 +1,24 @@
+services:
+  english:
+    build: .
+    image: english-learner:latest
+    container_name: english-learner
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      # Ollama chạy trên máy host (Windows/Mac/Linux). Docker Desktop: host.docker.internal
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:14b}
+      OLLAMA_CONCURRENCY: ${OLLAMA_CONCURRENCY:-1}
+      APP_TZ: ${APP_TZ:-Asia/Ho_Chi_Minh}
+      PREFETCH: ${PREFETCH:-true}
+      DAILY_XP_CAP: ${DAILY_XP_CAP:-1500}
+      ALLOW_REGISTER: ${ALLOW_REGISTER:-true}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - english_data:/data
+
+volumes:
+  english_data:

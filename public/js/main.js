@@ -1,0 +1,115 @@
+import { api } from './api.js';
+import { h, clear, toast, spinner } from './ui.js';
+import { stopSpeak } from './speech.js';
+
+/* ---------------- Trạng thái toàn cục ---------------- */
+export const state = { user: null, cur: null, installEvent: null };
+
+const appEl = document.getElementById('app');
+const tabbar = document.getElementById('tabbar');
+
+const routes = [
+  [/^\/$/, () => import('./views/home.js'), { tabs: true, name: 'home' }],
+  [/^\/auth$/, () => import('./views/auth.js'), { tabs: false, public: true }],
+  [/^\/path\/(\w+)\/(\w+)$/, () => import('./views/path.js'), { tabs: true, name: 'home' }],
+  [/^\/lesson\/(\w+)\/(\w+)\/(\d+)$/, () => import('./views/lesson.js'), { tabs: false, lesson: true }],
+  [/^\/leaderboard$/, () => import('./views/board.js'), { tabs: true, name: 'board' }],
+  [/^\/profile$/, () => import('./views/profile.js'), { tabs: true, name: 'profile' }],
+  [/^\/go\/(\w+)$/, () => import('./views/go.js'), { tabs: true, name: 'home' }],
+];
+
+let leaveFns = [];
+let navToken = 0;
+
+export function navigate(path) {
+  if (location.hash === `#${path}`) route();
+  else location.hash = `#${path}`;
+}
+
+function renderTabs(active) {
+  clear(tabbar);
+  const items = [
+    ['home', '#/', '🏠', 'Học'],
+    ['board', '#/leaderboard', '🏆', 'Xếp hạng'],
+    ['profile', '#/profile', '👤', 'Hồ sơ'],
+  ];
+  for (const [id, href, ic, label] of items) {
+    tabbar.append(h('a', { href, class: id === active ? 'on' : '', 'aria-current': id === active ? 'page' : null }, h('span', { class: 'ic' }, ic), label));
+  }
+}
+
+async function route() {
+  const token = ++navToken;
+  for (const f of leaveFns.splice(0)) { try { f(); } catch { /* */ } }
+  stopSpeak();
+  document.getElementById('modal-root').replaceChildren();
+  const path = location.hash.replace(/^#/, '') || '/';
+
+  if (!state.cur) {
+    try { state.cur = await api.get('/curriculum'); } catch (e) {
+      clear(appEl).append(h('div', { class: 'card center' }, h('h2', null, 'Không kết nối được máy chủ'), h('p', { class: 'muted' }, e.message),
+        h('button', { class: 'btn', onclick: () => location.reload() }, 'Thử lại')));
+      return;
+    }
+  }
+  if (state.user === null) {
+    try { state.user = (await api.get('/me')).user; } catch { state.user = false; }
+  }
+
+  let match = null;
+  for (const r of routes) { const m = path.match(r[0]); if (m) { match = { r, params: m.slice(1) }; break; } }
+  if (!match) return navigate('/');
+  const [, loader, opts] = match.r;
+
+  if (!state.user && !opts.public) return navigate('/auth');
+  if (state.user && opts.public) return navigate('/');
+
+  document.body.classList.toggle('kids', !!state.user && (opts.lesson ? match.params[1] === 'kids' : state.user.level === 'kids'));
+  appEl.classList.toggle('no-tabs', !opts.tabs);
+  tabbar.classList.toggle('hidden', !opts.tabs || !state.user);
+  if (opts.tabs) renderTabs(opts.name);
+  clear(appEl).append(spinner());
+  window.scrollTo(0, 0);
+
+  try {
+    const mod = await loader();
+    if (token !== navToken) return;
+    const root = h('div');
+    const ctx = {
+      show: () => { if (token === navToken) clear(appEl).append(root); },
+      state, navigate, params: match.params,
+      isCurrent: () => token === navToken,
+      onLeave: (fn) => leaveFns.push(fn),
+      setUser: (u) => { state.user = u; },
+    };
+    await mod.default(root, ctx);
+    if (token !== navToken) return;
+    clear(appEl).append(root);
+  } catch (e) {
+    if (token !== navToken) return;
+    console.error(e);
+    clear(appEl).append(h('div', { class: 'card center col' }, h('h2', null, 'Có lỗi xảy ra'), h('p', { class: 'muted' }, e.message || String(e)),
+      h('button', { class: 'btn', onclick: () => route() }, 'Thử lại'), h('a', { href: '#/' }, 'Về trang chủ')));
+  }
+}
+
+window.addEventListener('hashchange', route);
+window.addEventListener('unauthorized', () => {
+  if (state.user) { state.user = false; toast('Phiên đăng nhập đã hết hạn', 'err'); navigate('/auth'); }
+});
+window.addEventListener('offline', () => toast('Bạn đang ngoại tuyến', 'err'));
+window.addEventListener('online', () => toast('Đã có mạng trở lại', 'ok'));
+
+/* ---------------- PWA ---------------- */
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  state.installEvent = e;
+  window.dispatchEvent(new Event('installable'));
+});
+window.addEventListener('appinstalled', () => { state.installEvent = null; toast('Đã cài đặt ứng dụng 🎉', 'ok'); });
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('SW lỗi', e));
+}
+
+route();

@@ -1,0 +1,118 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { config } from './config.js';
+
+fs.mkdirSync(config.dataDir, { recursive: true });
+
+export const db = new DatabaseSync(path.join(config.dataDir, 'app.db'));
+
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  pass_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT '🦊',
+  level TEXT NOT NULL DEFAULT 'a1',
+  daily_goal INTEGER NOT NULL DEFAULT 40,
+  total_xp INTEGER NOT NULL DEFAULT 0,
+  streak INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  last_active TEXT,
+  freezes INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+
+-- Bài học được sinh MỘT LẦN rồi lưu lại: mọi người dùng nhận đúng cùng một bài (idx) => chấm điểm công bằng.
+CREATE TABLE IF NOT EXISTS lessons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  skill TEXT NOT NULL,
+  level TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  topic TEXT NOT NULL,
+  content TEXT NOT NULL,
+  model TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (skill, level, idx)
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+  steps TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'open',
+  score REAL,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_user_lesson ON attempts(user_id, lesson_id, status);
+
+CREATE TABLE IF NOT EXISTS progress (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+  best_score REAL NOT NULL DEFAULT 0,
+  best_xp INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  first_done_at INTEGER,
+  last_at INTEGER,
+  PRIMARY KEY (user_id, lesson_id)
+);
+
+CREATE TABLE IF NOT EXISTS xp_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lesson_id INTEGER,
+  skill TEXT,
+  level TEXT,
+  xp INTEGER NOT NULL,
+  bonus INTEGER NOT NULL DEFAULT 0,
+  ts INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  week TEXT NOT NULL,
+  month TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_xp_user_day ON xp_log(user_id, day);
+CREATE INDEX IF NOT EXISTS idx_xp_week ON xp_log(week, user_id);
+CREATE INDEX IF NOT EXISTS idx_xp_month ON xp_log(month, user_id);
+
+CREATE TABLE IF NOT EXISTS badges (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (user_id, code)
+);
+
+-- Kết quả chấm bằng AI được cache theo (bài, câu, nội dung trả lời) => cùng câu trả lời luôn ra cùng điểm.
+CREATE TABLE IF NOT EXISTS eval_cache (
+  key TEXT PRIMARY KEY,
+  result TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+`);
+
+/** Run fn inside a write transaction. */
+export function tx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
