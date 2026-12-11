@@ -100,14 +100,22 @@ export default async function writing(body, lesson, attempt, H) {
     }
     checkBtn.onclick = () => run('check');
     submitBtn.onclick = () => run('submit');
+    let sampleShown = false;
+    input.addEventListener('input', () => {
+      if (!sampleShown) return;
+      sampleShown = false;
+      out.replaceChildren();
+      skipBtn.classList.remove('hidden');
+    });
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { reveal: true });
         out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
-        mine[i] = r.reference;
         markDone();
-        bottom.replaceChildren(h('button', { class: 'btn block', onclick: next }, nextLabel()));
-        skipBtn.classList.add('hidden'); input.disabled = true;
+        sampleShown = true;
+        skipBtn.classList.add('hidden');
+        out.append(h('div', { class: 'small muted', style: 'margin-top:6px' }, '✏️ Bắt đầu gõ để thử viết lại — câu mẫu sẽ được ẩn đi (điểm câu này tối đa 20%).'));
+        bottom.replaceChildren(checkBtn, submitBtn, h('button', { class: 'btn ghost', onclick: next }, nextLabel()));
       } catch (e) { toast(e.message, 'err'); }
     };
 

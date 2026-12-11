@@ -125,13 +125,32 @@ export default async function listening(body, lesson, attempt, H) {
       } catch (e) { toast(e.message, 'err'); } finally { busy = false; checkBtn.disabled = false; }
     }
     checkBtn.onclick = check;
+    // Xem đáp án nhưng chưa "xong": vẫn cho sửa tiếp câu của mình; đáp án tự ẩn khi bắt đầu gõ lại
+    let answerShown = false;
     revealBtn.onclick = async () => {
+      if (review) { feedback.replaceChildren(showDone(s.en, s.vi, false)); return; }
       try {
         const r = await H.step(i, { reveal: true });
-        feedback.replaceChildren(showDone(r.expected, r.vi, false));
         sfx.bad();
+        answerShown = true;
+        frontier = Math.max(frontier, i + 1); H.setProgress(frontier, n);
+        hintBox.classList.add('hidden'); hintBtn.classList.add('hidden'); revealBtn.classList.add('hidden');
+        feedback.replaceChildren(h('div', { class: 'feedback info' },
+          h('div', { class: 'ft' }, '📖 Đáp án'),
+          h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800', 'data-tap': 'en' }, r.expected),
+          r.vi ? h('div', { class: 'vi-text' }, r.vi) : null,
+          h('div', { class: 'small muted' }, '✏️ Bắt đầu gõ lại để thử sửa câu của bạn — đáp án sẽ được ẩn đi (điểm câu này tối đa 50%).'),
+          h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(r.expected, { rate: baseRate }) }, '🔊 Nghe lại'))));
+        checkBtn.textContent = 'Kiểm tra lại';
+        bottom.replaceChildren(checkBtn, h('button', { class: 'btn ghost', onclick: next }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục →'));
       } catch (e) { toast(e.message, 'err'); }
     };
+    input.addEventListener('input', () => {
+      if (!answerShown) return;
+      answerShown = false;
+      feedback.replaceChildren();
+      revealBtn.classList.remove('hidden');
+    });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); check(); } });
 
     add(body,
