@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- Bài học được sinh MỘT LẦN rồi lưu lại: mọi người dùng nhận đúng cùng một bài (idx) => chấm điểm công bằng.
 CREATE TABLE IF NOT EXISTS lessons (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lang TEXT NOT NULL DEFAULT 'en',
   skill TEXT NOT NULL,
   level TEXT NOT NULL,
   idx INTEGER NOT NULL,
@@ -46,7 +47,7 @@ CREATE TABLE IF NOT EXISTS lessons (
   content TEXT NOT NULL,
   model TEXT,
   created_at INTEGER NOT NULL,
-  UNIQUE (skill, level, idx)
+  UNIQUE (lang, skill, level, idx)
 );
 
 CREATE TABLE IF NOT EXISTS attempts (
@@ -118,6 +119,45 @@ CREATE TABLE IF NOT EXISTS eval_cache (
   ts INTEGER NOT NULL
 );
 `);
+
+/* ---------------- Di trú CSDL cũ (chỉ có tiếng Anh) lên bản đa ngôn ngữ ---------------- */
+const hasCol = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+
+if (!hasCol('lessons', 'lang')) {
+  // UNIQUE(skill, level, idx) -> UNIQUE(lang, skill, level, idx) cần dựng lại bảng. Giữ nguyên id để tiến độ/lượt làm còn nguyên.
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE lessons_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lang TEXT NOT NULL DEFAULT 'en',
+        skill TEXT NOT NULL,
+        level TEXT NOT NULL,
+        idx INTEGER NOT NULL,
+        topic TEXT NOT NULL,
+        content TEXT NOT NULL,
+        model TEXT,
+        created_at INTEGER NOT NULL,
+        UNIQUE (lang, skill, level, idx)
+      );
+      INSERT INTO lessons_new (id, lang, skill, level, idx, topic, content, model, created_at)
+        SELECT id, 'en', skill, level, idx, topic, content, model, created_at FROM lessons;
+      DROP TABLE lessons;
+      ALTER TABLE lessons_new RENAME TO lessons;
+      COMMIT;
+    `);
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* chưa bắt đầu giao dịch */ }
+    throw e;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  console.log('[db] đã nâng cấp bảng lessons: thêm cột lang');
+}
+if (!hasCol('users', 'lang')) db.exec("ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'");
+if (!hasCol('xp_log', 'lang')) db.exec("ALTER TABLE xp_log ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'");
+db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_lookup ON lessons(lang, skill, level, idx)');
 
 /** Run fn inside a write transaction. */
 export function tx(fn) {

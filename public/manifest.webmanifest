@@ -1,7 +1,7 @@
 {
-  "name": "English Learner – Tự học tiếng Anh với AI",
-  "short_name": "English",
-  "description": "Luyện Nghe – Nói – Đọc – Viết tiếng Anh với AI, XP, streak và bảng xếp hạng.",
+  "name": "LingoOwl – Học ngoại ngữ cùng AI",
+  "short_name": "LingoOwl",
+  "description": "Học tiếng Anh, Hàn, Trung với AI: Nghe – Nói – Đọc – Viết, từ điển song ngữ, XP, streak và bảng xếp hạng.",
   "lang": "vi",
   "start_url": "/?source=pwa",
   "scope": "/",

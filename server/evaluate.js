@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { config } from './config.js';
 import { chatJSON } from './ollama.js';
 import { getLevel } from './curriculum.js';
+import { langOrDefault } from './languages.js';
 import { tokenF1, normWords } from './scoring.js';
 import { clamp, round2, sha256 } from './util.js';
 
@@ -11,8 +12,10 @@ import { clamp, round2, sha256 } from './util.js';
  * cho mọi người dùng; điểm cuối còn pha thêm thành phần xác định (độ trùng từ với đáp án mẫu).
  */
 
-const SYSTEM = `You are a kind, precise English teacher for Vietnamese learners. You give accurate, encouraging feedback.
-Always answer with ONE valid JSON object, no markdown. Feedback for the learner is written in Vietnamese (English words may appear in quotes).`;
+const short = (lang) => ({ en: 'English', ko: 'Korean', zh: 'Chinese' }[lang] || 'English');
+const systemFor = (lang) => `You are a kind, precise ${langOrDefault(lang).engName} teacher for Vietnamese learners. You give accurate, encouraging feedback.
+Always answer with ONE valid JSON object, no markdown. Feedback for the learner is written in Vietnamese (${short(lang)} words may appear in quotes).`;
+const levelLabel = (lang, level) => (lang === 'en' ? getLevel(level).cefr : langOrDefault(lang).levelLabels[level]);
 
 const S = { type: 'string' };
 const num = { type: 'number' };
@@ -62,31 +65,34 @@ function filterAgainst(text, items, wrongKey, fixKey) {
 /* ------------------------------ VIẾT ------------------------------ */
 export async function evaluateWriting({ lesson, step, text, level }) {
   const s = lesson.content.sentences[step];
+  const lang = lesson.lang || 'en';
+  const Ts = short(lang);
   const L = getLevel(level);
-  const norm = normWords(text).join(' ');
+  const norm = normWords(text, lang).join(' ');
   const key = `w|${config.ollamaModel}|${lesson.id}|${step}|${sha256(norm + '|' + text.trim())}`;
   const hit = cached(key);
   if (hit) return hit;
 
   const refs = [s.en, s.alt].filter(Boolean);
-  const f1 = Math.max(...refs.map((r) => tokenF1(text, r)));
+  const f1 = Math.max(...refs.map((r) => tokenF1(text, r, lang)));
   let result;
   try {
     const raw = await chatJSON({
-      system: SYSTEM,
-      user: `Learner level: ${L.name} (${L.cefr}).
+      system: systemFor(lang),
+      user: `Learner level: ${L.name} (${levelLabel(lang, level)}).
 Vietnamese sentence to translate: "${s.vi}"
 Reference translation(s): ${refs.map((r) => `"${r}"`).join(' | ')}
-Learner's English (may be unfinished): "${text}"
-
-Evaluate the learner's English. Rules:
+Learner's ${Ts} (may be unfinished): "${text}"
+${lang === 'en' ? '' : `The learner writes in ${Ts}: judge ${lang === 'zh' ? 'characters, word choice, measure words, word order and particles' : 'particles, verb endings, honorific level, spacing and word choice'}. "spelling" means wrongly written ${lang === 'zh' ? 'characters (wrong or similar-looking characters, typos)' : 'words (wrong Hangul spelling)'}.
+`}
+Evaluate the learner's ${Ts}. Rules:
 - "meaning": 0-100, how well it conveys the Vietnamese meaning. Any correct wording is fine, it need NOT match the reference. If unfinished but correct so far, score proportionally to the part written and set complete=false.
 - "grammar": 0-100 for the grammar of what the learner wrote.
 - "complete": true only if the whole Vietnamese sentence is expressed.
 - "spelling": misspelled words exactly as the learner wrote them with correct spelling (real misspellings only, not grammar choices).
 - "grammarNotes": up to 3 grammar problems: "wrong" = exact words copied from the learner's text, "fix" = correction, "why" = very short Vietnamese explanation.
 - "feedbackVi": 1-2 short, encouraging Vietnamese sentences.
-- "nextHint": DO NOT rewrite the learner's sentence and do not give the full reference. If their meaning is right so far, suggest in Vietnamese how to CONTINUE or improve THEIR OWN sentence, keeping their wording (you may quote a few English words). Use an empty string if they are finished and correct.
+- "nextHint": DO NOT rewrite the learner's sentence and do not give the full reference. If their meaning is right so far, suggest in Vietnamese how to CONTINUE or improve THEIR OWN sentence, keeping their wording (you may quote a few ${Ts} words). Use an empty string if they are finished and correct.
 Return JSON {"meaning","grammar","complete","spelling":[{"wrong","correct"}],"grammarNotes":[{"wrong","fix","why"}],"feedbackVi","nextHint"}.`,
       schema: writingSchema,
       temperature: 0,
@@ -127,19 +133,21 @@ Return JSON {"meaning","grammar","complete","spelling":[{"wrong","correct"}],"gr
 export async function evaluateSpeaking({ lesson, step, text, level }) {
   const c = lesson.content;
   const t = c.turns[step];
+  const lang = lesson.lang || 'en';
+  const Ts = short(lang);
   const L = getLevel(level);
-  const norm = normWords(text).join(' ');
+  const norm = normWords(text, lang).join(' ');
   const key = `s|${config.ollamaModel}|${lesson.id}|${step}|${sha256(norm)}`;
   const hit = cached(key);
   if (hit) return { ...hit, original: text };
 
-  const f1 = tokenF1(text, t.sample);
+  const f1 = tokenF1(text, t.sample, lang);
   let result;
   try {
     const raw = await chatJSON({
-      system: SYSTEM,
+      system: systemFor(lang),
       user: `Role-play practice. The AI plays "${c.aiRole}", the learner plays "${c.userRole}". Situation: ${c.scenario}
-Learner level: ${L.name} (${L.cefr}).
+Learner level: ${L.name} (${levelLabel(lang, level)}).
 The AI just said: "${t.ai}"
 The learner was asked (Vietnamese): "${t.task}"
 Example of a good reply: "${t.sample}"
@@ -151,7 +159,7 @@ Evaluate and return JSON:
 - "grammar": 0-100, grammar and word choice.
 - "corrected": the learner's reply with MINIMAL corrections, keeping their idea. Identical to the reply if already correct.
 - "mistakes": up to 3 {"wrong" (exact words from the learner's reply), "fix", "why" (very short Vietnamese)}.
-- "better": one more natural English alternative reply.
+- "better": one more natural ${Ts} alternative reply.
 - "feedbackVi": 1-2 short encouraging Vietnamese sentences.`,
       schema: speakingSchema,
       temperature: 0,
@@ -164,10 +172,10 @@ Evaluate and return JSON:
     const grammar = pct(raw.grammar);
     const mistakes = filterAgainst(text, raw.mistakes, 'wrong', 'fix');
     // chỉ khác dấu câu/hoa thường => coi như không có câu "đã sửa"
-    const sameWords = normWords(raw.corrected).join(' ') === norm;
+    const sameWords = normWords(raw.corrected, lang).join(' ') === norm;
     let score = (0.5 * relevance + 0.5 * grammar) / 100;
     score = 0.85 * score + 0.15 * clamp(f1 * 1.5, 0, 1);
-    if (normWords(text).length < 2) score *= 0.5;
+    if (normWords(text, lang).length < (lang === 'zh' ? 3 : 2)) score *= 0.5;
     result = {
       score: round2(clamp(score, 0, 1)),
       relevance, grammar,

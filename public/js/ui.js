@@ -86,10 +86,13 @@ export const prefs = Object.assign(
     accent: '',      // '' = tự động | 'us' | 'uk'
     repeat: 1,       // số lần phát liên tiếp khi nghe chép (0 = lặp mãi)
     gap: 1.5,        // giây nghỉ giữa các lần phát
-    tap: true,       // chạm vào từ tiếng Anh để tra nghĩa
+    tap: true,       // chạm vào từ vựng để tra nghĩa
+    voices: {},      // giọng cụ thể theo ngôn ngữ: { ko: voiceURI, zh: voiceURI }
+    rom: true,       // hiện phiên âm (pinyin / romaja)
   },
   JSON.parse(localStorage.getItem(KEY) || '{}'),
 );
+if (!prefs.voices || typeof prefs.voices !== 'object') prefs.voices = {};
 export const savePrefs = () => localStorage.setItem(KEY, JSON.stringify(prefs));
 
 /* -------- pháo giấy -------- */

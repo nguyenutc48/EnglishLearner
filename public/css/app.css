@@ -366,3 +366,27 @@ audio { width: 100%; }
   background: var(--purple); color: #fff; border-radius: 16px; padding: 10px 14px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.3); animation: slideDown .3s ease;
 }
 .update-bar .btn { background: #fff; color: var(--purple-d); box-shadow: 0 3px 0 rgba(0,0,0,.2); white-space: nowrap; }
+
+/* ---------- Đa ngôn ngữ: chọn ngôn ngữ, phiên âm, font CJK ---------- */
+.lang-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lang-pick.compact { gap: 6px; }
+.lang-opt { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 8px; border-radius: 16px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; box-shadow: 0 3px 0 var(--line); position: relative; min-width: 0; }
+.lang-opt .flag { font-size: 1.5rem; line-height: 1; }
+.lang-opt .nm { display: flex; flex-direction: column; text-align: left; line-height: 1.15; }
+.lang-opt .nm small { color: var(--ink2); font-size: .72rem; font-weight: 600; }
+.lang-opt.on { border-color: var(--green); background: var(--green-l); box-shadow: 0 3px 0 var(--green-d); }
+.lang-opt .cnt { position: absolute; top: -6px; right: -4px; background: var(--green); color: #fff; border-radius: 999px; font-size: .7rem; padding: 0 6px; }
+.lang-opt:disabled { opacity: .6; }
+.lang-pick.compact .lang-opt { padding: 6px; }
+.lang-pick.compact .flag { font-size: 1.2rem; }
+@media (max-width: 380px) { .lang-opt .nm small { display: none; } }
+
+.rom { color: var(--ink2); font-size: .95rem; font-style: italic; margin-top: 2px; letter-spacing: .01em; }
+.rom.small { font-size: .85rem; }
+.rom-inline { font-size: .95rem; }
+
+:lang(ko), [lang='ko'] { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', system-ui, sans-serif; word-break: keep-all; }
+:lang(zh), [lang='zh'] { font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Noto Sans CJK SC', system-ui, sans-serif; line-break: strict; }
+.cjk[lang='zh'] .w, .passage[lang='zh'] .w { padding: 0; }
+.prompter-inner[lang='zh'], .prompter-inner[lang='ko'] { line-height: 1.9; }
+.entry-head[lang='zh'], .entry-head[lang='ko'] { font-size: 1.8rem; }

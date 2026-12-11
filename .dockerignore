@@ -6,3 +6,4 @@ tests
 *.md
 .env
 .claude
+backups

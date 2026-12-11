@@ -1,16 +1,20 @@
-import { h, toast, sfx, pct, fill } from '../ui.js';
+import { h, toast, sfx, pct, fill, prefs } from '../ui.js';
 import { speak, stopSpeak, startRecognition, startRecording, sttSupported, recorderSupported } from '../speech.js';
-import { firstMissing, isDone, scoreChip } from './common.js';
-
-const norm = (w) => w.toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9']/g, '').replace(/^'+|'+$/g, '');
-const near = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a)));
+import { firstMissing, isDone, scoreChip, romLine } from './common.js';
+import { displayUnits, unitKey, heardKeys, unitsNear, unitLabel } from '../lang.js';
 
 export default async function reading(body, lesson, attempt, H) {
   const c = lesson.content;
   const nQ = c.questions.length;
   const total = 1 + nQ;
   const kids = lesson.level === 'kids';
-  const words = c.sentences.join(' ').split(/\s+/).filter(Boolean);
+  const TL = lesson.lang || 'en';
+  const sep = TL === 'zh' ? '' : ' '; // tiếng Trung không có khoảng trắng giữa các chữ
+  const fullText = c.sentences.join(sep);
+  const words = displayUnits(c.sentences, TL);
+  const norm = (w) => unitKey(w, TL);
+  const near = (a, b) => unitsNear(a, b, TL);
+  const unit = unitLabel(TL);
   const wpm = lesson.meta.wpm;
   let mic = null; let recog = null; let raf = 0; let url = null;
   H.ctx.onLeave(() => { cancelAnimationFrame(raf); recog?.abort(); mic?.cancel(); stopSpeak(); if (url) URL.revokeObjectURL(url); });
@@ -21,19 +25,21 @@ export default async function reading(body, lesson, attempt, H) {
   /* ---------- 1. Xem trước ---------- */
   function preview() {
     fill(body, );
-    const vocab = new Map(c.vocab.map((v) => [norm(v.word), v.vi]));
-    const passage = h('div', { class: 'passage', 'data-tap': 'en' }, words.map((w, k) => {
-      const vi = vocab.get(norm(w));
-      return h('span', { class: `w ${vi ? 'v' : ''}`, title: vi || '' }, w, ' ');
+    const vocab = c.vocab.map((v) => [norm(v.word), v.vi]);
+    // en: khớp đúng từ; ko: từ có đuôi trợ từ vẫn khớp (bắt đầu bằng từ vựng); zh: chữ đơn không gắn nghĩa
+    const vocabOf = (w) => { const k = norm(w); if (TL === 'zh') return null; const hit = vocab.find(([vk]) => (TL === 'ko' ? vk.length >= 2 && k.startsWith(vk) : k === vk)); return hit ? hit[1] : null; };
+    const passage = h('div', { class: `passage cjk`, lang: TL, 'data-tap': TL }, words.map((w) => {
+      const vi = vocabOf(w);
+      return h('span', { class: `w ${vi ? 'v' : ''}`, title: vi || '' }, w, TL === 'zh' ? '' : ' ');
     }));
     body.append(
       h('div', { class: 'card tight row' }, h('span', { style: 'font-size:2rem' }, c.emoji), h('div', null, h('b', null, c.title), h('div', { class: 'small muted' }, c.titleVi))),
       h('h2', { style: 'margin:14px 0 8px' }, kids ? '📖 Cùng đọc nào!' : '📖 Đọc to đoạn văn'),
-      h('div', { class: 'card' }, passage),
-      c.vocab.length ? h('div', { class: 'row wrap', style: 'margin-top:10px' }, c.vocab.map((v) => h('span', { class: 'chip blue' }, `${v.word} = ${v.vi}`))) : null,
-      h('div', { class: 'info-box small', style: 'margin-top:12px' }, `Đoạn văn sẽ trôi lên với tốc độ ~${wpm} từ/phút. Hãy đọc to theo — ứng dụng ghi âm để bạn nghe lại và chấm độ chính xác bằng nhận dạng giọng nói.`),
+      h('div', { class: 'card' }, passage, prefs.rom && c.rom ? h('div', { class: 'rom', style: 'margin-top:10px' }, c.rom.join(' ')) : null),
+      c.vocab.length ? h('div', { class: 'row wrap', style: 'margin-top:10px' }, c.vocab.map((v) => h('span', { class: 'chip blue', lang: TL }, `${v.word}${v.rom ? ` (${v.rom})` : ''} = ${v.vi}`))) : null,
+      h('div', { class: 'info-box small', style: 'margin-top:12px' }, `Đoạn văn sẽ trôi lên với tốc độ ~${wpm} ${unit}/phút. Hãy đọc to theo — ứng dụng ghi âm để bạn nghe lại và chấm độ chính xác bằng nhận dạng giọng nói.`),
       h('div', { class: 'bottom-bar' },
-        h('button', { class: 'btn ghost', onclick: () => speak(c.sentences.join(' '), { rate: kids ? 0.8 : 0.95 }) }, '🔊 Nghe mẫu'),
+        h('button', { class: 'btn ghost', onclick: () => speak(fullText, { rate: kids ? 0.8 : 0.95, lang: TL }) }, '🔊 Nghe mẫu'),
         h('button', { class: 'btn', onclick: start }, readDone ? '🎤 Đọc lại' : '🎤 Bắt đầu đọc')));
   }
 
@@ -46,8 +52,8 @@ export default async function reading(body, lesson, attempt, H) {
     } else toast('Trình duyệt không ghi âm được — chế độ tự đánh giá', 'err');
 
     const hit = new Array(words.length).fill(false);
-    const spans = words.map((w) => h('span', { class: 'w' }, w, ' '));
-    const inner = h('div', { class: 'prompter-inner' }, spans);
+    const spans = words.map((w) => h('span', { class: 'w' }, w, TL === 'zh' ? '' : ' '));
+    const inner = h('div', { class: 'prompter-inner cjk', lang: TL }, spans);
     const prompter = h('div', { class: 'prompter' }, inner, h('div', { class: 'readline' }));
     const cd = h('div', { class: 'countdown' }, '3');
     const wrap = h('div', { class: 'prompter-wrap' }, prompter, cd);
@@ -62,7 +68,7 @@ export default async function reading(body, lesson, attempt, H) {
     const speedSel = h('input', { type: 'range', min: 0.6, max: 1.5, step: 0.1, value: speed, oninput: (e) => { speed = Number(e.target.value); sl.textContent = `×${speed.toFixed(1)}`; } });
     const sl = h('span', { class: 'small' }, `×${speed.toFixed(1)}`);
     fill(body, 
-      h('div', { class: 'row' }, h('b', null, c.title), h('span', { class: 'spacer' }), h('span', { class: 'chip' }, `${words.length} từ`)),
+      h('div', { class: 'row' }, h('b', null, c.title), h('span', { class: 'spacer' }), h('span', { class: 'chip' }, `${words.length} ${unit}`)),
       wrap, status,
       h('div', { class: 'speed' }, h('span', { class: 'small' }, '🐢'), speedSel, h('span', { class: 'small' }, '🐇'), sl),
       h('div', { class: 'bottom-bar' }, pauseBtn, doneBtn));
@@ -74,17 +80,18 @@ export default async function reading(body, lesson, attempt, H) {
       let cursor = 0;
       const update = (text) => {
         // So khớp tuần tự, cho phép bỏ sót vài từ
-        const heard = text.split(/\s+/).map(norm).filter(Boolean);
+        const heard = heardKeys(text, TL);
+        const reach = TL === 'zh' ? 14 : 6;
         hit.fill(false); cursor = 0;
         for (const hw of heard) {
-          for (let look = 0; look < 6 && cursor + look < words.length; look++) {
+          for (let look = 0; look < reach && cursor + look < words.length; look++) {
             if (near(norm(words[cursor + look]), hw)) { hit[cursor + look] = true; cursor += look + 1; break; }
           }
         }
         spans.forEach((s, k) => s.classList.toggle('hit', hit[k]));
       };
       recog = startRecognition({
-        continuous: true,
+        continuous: true, lang: TL,
         onInterim: (x, fin) => update(`${fin} ${x}`),
         onFinal: (fin) => update(fin),
         onError: (er) => { status.textContent = er === 'network' ? '⚠ Nhận dạng giọng nói cần Internet (dịch vụ của trình duyệt)' : `⚠ Nhận dạng: ${er}`; },
@@ -129,12 +136,12 @@ export default async function reading(body, lesson, attempt, H) {
 
     async function show(r) {
       sfx.ok();
-      const passage = h('div', { class: 'passage', 'data-tap': 'en' }, words.map((w, k) => h('span', { class: `w ${r.matched?.length ? (r.matched[k] ? 'hit' : 'miss') : ''}` }, w, ' ')));
+      const passage = h('div', { class: 'passage cjk', lang: TL, 'data-tap': TL }, words.map((w, k) => h('span', { class: `w ${r.matched?.length ? (r.matched[k] ? 'hit' : 'miss') : ''}` }, w, TL === 'zh' ? '' : ' ')));
       H.setProgress(1, total);
       fill(body, 
         h('div', { class: 'feedback ' + (r.score >= 0.8 ? 'good' : r.score >= 0.5 ? 'mid' : 'bad') },
           h('div', { class: 'ft row' }, r.self ? '📝 Tự đánh giá' : r.score >= 0.8 ? '🎤 Đọc rất rõ!' : r.score >= 0.5 ? '👍 Khá tốt' : '💪 Cần luyện thêm', h('span', { class: 'spacer' }), scoreChip(r.score)),
-          h('div', { class: 'fb' }, r.self ? 'Không có nhận dạng giọng nói nên điểm tự đánh giá tối đa 60%.' : `Máy nghe được ${pct(r.coverage)} số từ của đoạn văn. Từ màu đỏ là chỗ chưa nghe rõ.`)),
+          h('div', { class: 'fb' }, r.self ? 'Không có nhận dạng giọng nói nên điểm tự đánh giá tối đa 60%.' : `Máy nghe được ${pct(r.coverage)} số ${unit} của đoạn văn. Phần màu đỏ là chỗ chưa nghe rõ.`)),
         h('div', { class: 'card', style: 'margin:12px 0' }, passage),
         audio,
         h('div', { class: 'bottom-bar' },
@@ -151,7 +158,7 @@ export default async function reading(body, lesson, attempt, H) {
         h('button', { class: 'link-btn', onclick: start }, '🔁 Đọc lại'));
     }
     try {
-      if (transcript && transcript.split(/\s+/).length >= 2) show(await H.step(0, { transcript }));
+      if (transcript && heardKeys(transcript, TL).length >= 2) show(await H.step(0, { transcript }));
       else selfEval();
     } catch (e) { toast(e.message, 'err'); selfEval(); }
   }
@@ -181,8 +188,8 @@ export default async function reading(body, lesson, attempt, H) {
     });
     fill(body, 
       h('div', { class: 'sentence-no' }, `Đọc hiểu ${k + 1} / ${nQ}`),
-      h('div', { class: 'card', style: 'margin:8px 0 12px', 'data-tap': 'en' }, c.sentences.join(' ')),
-      h('h2', { style: 'margin-bottom:4px', 'data-tap': 'en' }, q.q), q.qVi ? h('div', { class: 'vi-text', style: 'margin-bottom:10px' }, q.qVi) : null, opts, fb);
+      h('div', { class: 'card cjk', lang: TL, style: 'margin:8px 0 12px', 'data-tap': TL }, fullText),
+      h('h2', { style: 'margin-bottom:4px', 'data-tap': TL, lang: TL }, q.q), q.qVi ? h('div', { class: 'vi-text', style: 'margin-bottom:10px' }, q.qVi) : null, opts, fb);
   }
 
   // Tiếp tục bài làm dở

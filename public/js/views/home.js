@@ -1,5 +1,7 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
+import { getLang, skillName, levelLabel } from '../lang.js';
+import { langPicker } from '../langpick.js';
 
 export function ring(value, goal, color = 'var(--orange)') {
   const r = 34;
@@ -25,11 +27,12 @@ export default async function home(root, ctx) {
   ctx.setUser(data.user);
   const u = data.user;
   const level = cur.levels.find((l) => l.id === data.level);
+  const LG = getLang(data.lang);
 
   const levelBar = h('div', { class: 'levels-scroll' }, cur.levels.map((l) => h('button', {
     class: `lvl-chip ${l.id === data.level ? 'on' : ''}`,
     onclick: () => { sessionStorage.setItem('el_level', l.id); ctx.navigate('/'); },
-  }, h('span', null, l.emoji), `${l.name}`, h('span', { class: 'small muted' }, l.cefr))));
+  }, h('span', null, l.emoji), `${l.name}`, h('span', { class: 'small muted' }, levelLabel(l, data.lang)))));
 
   const cards = data.skills.map((s) => {
     const sk = cur.skills.find((x) => x.id === s.skill);
@@ -38,7 +41,7 @@ export default async function home(root, ctx) {
     return h('div', { class: 'card skill-card', style: `--c:${sk.color}`, onclick: go, role: 'button', tabindex: 0, onkeydown: (e) => e.key === 'Enter' && go() },
       h('div', { class: 'head' },
         h('div', { class: 'ico' }, sk.emoji),
-        h('div', { style: 'flex:1;min-width:0' }, h('h3', null, sk.name), h('div', { class: 'small muted' }, sk.desc))),
+        h('div', { style: 'flex:1;min-width:0' }, h('h3', null, skillName(sk, data.lang)), h('div', { class: 'small muted' }, sk.desc))),
       h('div', { class: 'row wrap' },
         h('span', { class: 'chip' }, `Bài ${s.next}`),
         m.challenge ? h('span', { class: 'chip orange' }, '🏆 Thử thách') : null,
@@ -65,6 +68,7 @@ export default async function home(root, ctx) {
         h('div', { class: 'stat-pill fire', title: 'Chuỗi ngày học' }, '🔥', u.streak),
         h('div', { class: 'stat-pill xp', title: 'Tổng XP' }, '⚡', u.totalXp))),
     install,
+    langPicker(ctx),
     h('div', { class: 'card goal-card' },
       ring(Math.min(u.xpToday, u.dailyGoal), u.dailyGoal, goalMet ? 'var(--green)' : 'var(--orange)'),
       h('div', { style: 'flex:1' },
@@ -74,12 +78,12 @@ export default async function home(root, ctx) {
           h('span', { class: 'chip' }, `${u.league.emoji} Hạng ${u.league.name}`),
           u.freezes ? h('span', { class: 'chip blue', title: 'Băng bảo vệ chuỗi: tự dùng khi bạn lỡ 1 ngày' }, `🧊 ×${u.freezes}`) : null))),
     h('div', { style: 'height:12px' }),
-    h('div', { class: 'row' }, h('h2', null, 'Chọn cấp độ'), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, level.desc.split(':')[0])),
+    h('div', { class: 'row' }, h('h2', null, `Cấp độ ${LG.short}`), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, level.desc.split(':')[0])),
     levelBar,
     h('p', { class: 'small muted', style: 'margin:-4px 0 12px' }, level.desc),
     h('div', { class: 'skill-grid' }, cards),
     h('div', { class: 'card tight', style: 'margin-top:14px' },
-      h('div', { class: 'small' }, '💡 ', h('b', null, 'Mẹo: '), 'Mỗi cấp độ có bài học vô hạn, tăng dần từ dễ đến khó. Cứ 5 bài có 1 bài 🏆 thử thách thưởng thêm 50% XP. Mọi người học cùng một bài số N nên điểm số luôn công bằng.')),
+      h('div', { class: 'small' }, '💡 ', h('b', null, 'Mẹo: '), `Mỗi ngôn ngữ × cấp độ có bài học vô hạn, tăng dần từ dễ đến khó (tiếng Hàn theo TOPIK, tiếng Trung theo HSK). Cứ 5 bài có 1 bài 🏆 thử thách thưởng thêm 50% XP. Mọi người học cùng một bài số N nên điểm số luôn công bằng.`)),
   );
   if (u.level !== data.level) {
     root.append(h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn ghost block', onclick: async () => {

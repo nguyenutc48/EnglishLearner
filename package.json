@@ -1,7 +1,7 @@
 {
   "name": "english-learner",
-  "version": "1.1.0",
-  "description": "PWA tự học tiếng Anh 4 kỹ năng (Nghe - Nói - Đọc - Viết) với AI Ollama, XP, streak và bảng xếp hạng",
+  "version": "1.2.0",
+  "description": "PWA LingoOwl: tự học tiếng Anh, Hàn, Trung 4 kỹ năng (Nghe - Nói - Đọc - Viết) với AI Ollama, XP, streak và bảng xếp hạng",
   "type": "module",
   "main": "server/index.js",
   "engines": {

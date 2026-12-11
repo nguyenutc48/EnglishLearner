@@ -6,11 +6,12 @@ const PERIODS = [['today', 'Hôm nay'], ['week', 'Tuần này'], ['month', 'Thá
 export default async function board(root, ctx) {
   let period = sessionStorage.getItem('el_lb_period') || 'week';
   let level = sessionStorage.getItem('el_lb_level') || '';
+  let lang = sessionStorage.getItem('el_lb_lang') || '';
   const { cur } = ctx.state;
   const content = h('div', { class: 'col' });
 
   async function load() {
-    const d = await api.get(`/leaderboard?period=${period}${level ? `&level=${level}` : ''}`);
+    const d = await api.get(`/leaderboard?period=${period}${level ? `&level=${level}` : ''}${lang ? `&lang=${lang}` : ''}`);
     content.replaceChildren();
     if (!d.top.length) {
       content.append(h('div', { class: 'card center col' }, h('div', { class: 'owl-talk' }, '🏁'), h('h3', null, 'Chưa có ai ghi điểm'), h('p', { class: 'muted' }, 'Hoàn thành một bài học để trở thành người đầu tiên trên bảng!')));
@@ -46,19 +47,21 @@ export default async function board(root, ctx) {
     onclick: async (e) => { period = id; sessionStorage.setItem('el_lb_period', id); tabs.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); await load(); },
   }, label)));
   const sel = h('select', { class: 'input', onchange: async (e) => { level = e.target.value; sessionStorage.setItem('el_lb_level', level); await load(); } },
-    h('option', { value: '' }, 'Tất cả cấp độ'), cur.levels.map((l) => h('option', { value: l.id, selected: l.id === level }, `${l.emoji} ${l.name} (${l.cefr})`)));
+    h('option', { value: '' }, 'Tất cả cấp độ'), cur.levels.map((l) => h('option', { value: l.id, selected: l.id === level }, `${l.emoji} ${l.name}`)));
+  const langSel = h('select', { class: 'input', 'aria-label': 'Ngôn ngữ', onchange: async (e) => { lang = e.target.value; sessionStorage.setItem('el_lb_lang', lang); await load(); } },
+    h('option', { value: '' }, '🌏 Tất cả ngôn ngữ'), cur.langs.map((l) => h('option', { value: l.id, selected: l.id === lang }, `${l.flag} ${l.name}`)));
 
   root.append(
     h('div', { class: 'topbar' }, h('div', { class: 'title' }, '🏆 Bảng xếp hạng'),
       h('button', { class: 'btn sm ghost', onclick: rules }, 'ⓘ Cách tính')),
-    h('div', { class: 'col' }, tabs, sel, content));
+    h('div', { class: 'col' }, tabs, h('div', { class: 'row' }, langSel, sel), content));
   await load();
 
   function rules() {
     modal('Xếp hạng công bằng như thế nào?', h('ul', { class: 'small' },
       h('li', null, h('b', null, 'Cùng một bài cho tất cả: '), 'bài số N của một cấp độ được AI tạo đúng một lần rồi lưu lại, ai cũng làm cùng nội dung, cùng độ dài, cùng điểm tối đa.'),
       h('li', null, h('b', null, 'Server chấm điểm: '), 'chép chính tả và đọc to được chấm bằng thuật toán cố định; viết & nói được AI chấm ở nhiệt độ 0 và lưu cache — cùng câu trả lời luôn ra cùng điểm.'),
-      h('li', null, h('b', null, 'XP = điểm tối đa của bài × độ chính xác. '), `Cấp cao hơn có hệ số cao hơn (Bé ×1.0 … Nâng cao ×2.3). Bài thử thách 🏆 (mỗi 5 bài) ×1.5.`),
+      h('li', null, h('b', null, 'XP = điểm tối đa của bài × độ chính xác. '), `Cấp cao hơn có hệ số cao hơn (Bé ×1.0 … Nâng cao ×2.3). Bài thử thách 🏆 (mỗi 5 bài) ×1.5. Tiếng Anh, Hàn, Trung dùng chung hệ số nên XP ngang nhau; có thể lọc bảng theo từng ngôn ngữ.`),
       h('li', null, h('b', null, 'Không cày điểm: '), 'làm lại bài chỉ được cộng phần XP vượt kỷ lục cũ. Gợi ý, xem đáp án và thử lại nhiều lần đều bị trừ điểm.'),
       h('li', null, h('b', null, 'Chuỗi ngày học 🔥: '), 'thưởng +2% XP cho mỗi ngày liên tiếp, tối đa +20%. Mỗi mốc 7 ngày tặng 1 băng bảo vệ 🧊 (giữ chuỗi khi nghỉ 1 ngày).'),
       h('li', null, h('b', null, 'Trần XP/ngày: '), `tối đa ${cur.dailyXpCap} XP mỗi ngày để không ai thắng chỉ nhờ học thâu đêm.`),

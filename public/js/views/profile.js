@@ -3,6 +3,8 @@ import { h, toast, prefs, savePrefs, modal } from '../ui.js';
 import { sttSupported, recorderSupported } from '../speech.js';
 import { audioSettings } from '../settings.js';
 import { checkForUpdate } from '../update.js';
+import { getLang, skillName, levelLabel, hasRom } from '../lang.js';
+import { langPicker } from '../langpick.js';
 
 export default async function profile(root, ctx) {
   const d = await api.get('/stats');
@@ -21,10 +23,12 @@ export default async function profile(root, ctx) {
   const avs = h('div', { class: 'avatar-grid' });
   const drawAv = () => avs.replaceChildren(...cur.avatars.map((a) => h('button', { type: 'button', class: a === avatar ? 'on' : '', onclick: () => { avatar = a; drawAv(); } }, a)));
   drawAv();
-  const level = h('select', { class: 'input' }, cur.levels.map((l) => h('option', { value: l.id, selected: l.id === u.level }, `${l.emoji} ${l.name} (${l.cefr})`)));
+  const level = h('select', { class: 'input' }, cur.levels.map((l) => h('option', { value: l.id, selected: l.id === u.level }, `${l.emoji} ${l.name} (${levelLabel(l, u.lang)})`)));
+  const LG = getLang(u.lang);
 
   const sound = h('input', { type: 'checkbox', checked: prefs.sound, onchange: (e) => { prefs.sound = e.target.checked; savePrefs(); } });
   const tap = h('input', { type: 'checkbox', checked: prefs.tap, onchange: (e) => { prefs.tap = e.target.checked; savePrefs(); } });
+  const rom = h('input', { type: 'checkbox', checked: prefs.rom, onchange: (e) => { prefs.rom = e.target.checked; savePrefs(); } });
   const ver = h('div', { class: 'small muted' }, 'Phiên bản: đang tải…');
   fetch('/version.json', { cache: 'no-store' }).then((r) => r.json()).then((v) => { ver.textContent = `Phiên bản ${v.version} · build ${v.build}${v.build === window.APP_BUILD ? '' : ' (có bản mới!)'}`; }).catch(() => { ver.textContent = `Build ${window.APP_BUILD || '?'}`; });
 
@@ -40,8 +44,11 @@ export default async function profile(root, ctx) {
       h('div', { class: 'card' }, h('div', { class: 'v' }, `📅 ${d.weekXp}`), h('div', { class: 'small muted' }, 'XP tuần này')),
       h('div', { class: 'card' }, h('div', { class: 'v' }, `🧊 ${u.freezes}`), h('div', { class: 'small muted' }, 'Băng bảo vệ chuỗi'))),
     h('h3', { style: 'margin:18px 0 8px' }, 'XP 14 ngày gần đây'), h('div', { class: 'card' }, bars),
-    h('h3', { style: 'margin:18px 0 8px' }, 'Kỹ năng'),
-    h('div', { class: 'col' }, cur.skills.map((s) => { const b = d.bySkill[s.id]; return h('div', { class: 'card tight' }, h('div', { class: 'row' }, h('span', { style: 'font-size:1.5rem' }, s.emoji), h('b', null, s.name), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, `${b.done} bài · TB ${b.avg}%`)), h('div', { class: 'progress-bar', style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, b.avg)}%;background:${s.color}` }))); })),
+    h('h3', { style: 'margin:18px 0 8px' }, `Ngôn ngữ đang học`),
+    langPicker(ctx, { onDone: () => ctx.navigate('/profile') }),
+    h('div', { class: 'row wrap', style: 'margin-top:8px' }, cur.langs.map((l) => h('span', { class: 'chip' }, `${l.flag} ${l.short}: ${d.byLang?.[l.id] || 0} bài · ${d.xpByLang?.[l.id] || 0} XP`))),
+    h('h3', { style: 'margin:18px 0 8px' }, `Kỹ năng · ${LG.flag} ${LG.name}`),
+    h('div', { class: 'col' }, cur.skills.map((s) => { const b = d.bySkill[s.id]; return h('div', { class: 'card tight' }, h('div', { class: 'row' }, h('span', { style: 'font-size:1.5rem' }, s.emoji), h('b', null, skillName(s, u.lang)), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, `${b.done} bài · TB ${b.avg}%`)), h('div', { class: 'progress-bar', style: 'margin-top:8px' }, h('i', { style: `width:${Math.min(100, b.avg)}%;background:${s.color}` }))); })),
     h('h3', { style: 'margin:18px 0 8px' }, `Huy hiệu (${d.badges.filter((b) => b.earned).length}/${d.badges.length})`),
     h('div', { class: 'badge-grid' }, d.badges.map((b) => h('div', { class: `badge ${b.earned ? '' : 'off'}`, title: b.desc }, h('div', { class: 'em' }, b.emoji), h('div', { class: 'n' }, b.name), h('div', { class: 'small muted' }, b.desc)))),
     h('h3', { style: 'margin:18px 0 8px' }, 'Cài đặt'),
@@ -60,9 +67,11 @@ export default async function profile(root, ctx) {
     h('div', { style: 'height:12px' }),
     h('div', { class: 'card col' },
       h('h3', null, '🔊 Giọng đọc & âm thanh'),
-      audioSettings(),
+      h('div', { class: 'small muted' }, `Đang cài giọng cho ${LG.flag} ${LG.name}. Đổi ngôn ngữ ở trên để chỉnh giọng của ngôn ngữ khác.`),
+      audioSettings({ lang: u.lang }),
       h('label', { class: 'row' }, sound, 'Âm thanh hiệu ứng'),
-      h('label', { class: 'row' }, tap, 'Chạm vào từ tiếng Anh để tra nghĩa'),
+      h('label', { class: 'row' }, tap, 'Chạm vào từ để tra nghĩa (Anh, Hàn, Trung)'),
+      h('label', { class: 'row' }, rom, 'Hiện phiên âm (pinyin / romaja) dưới câu tiếng Hàn, tiếng Trung'),
       h('div', { class: 'small muted' },
         `Ghi âm: ${recorderSupported ? '✅' : '❌'} · Nhận dạng giọng nói: ${sttSupported ? '✅' : '❌ (dùng Chrome/Edge để chấm bài Đọc & Nói bằng giọng)'} · Micro cần mở qua localhost hoặc HTTPS.`)),
     h('div', { class: 'card col', style: 'margin-top:12px' },
@@ -71,7 +80,7 @@ export default async function profile(root, ctx) {
     h('div', { style: 'height:12px' }),
     h('div', { class: 'col' },
       h('button', { class: 'btn ghost', onclick: () => modal('Về ứng dụng', h('div', { class: 'small col' },
-        h('p', null, 'English Learner chạy hoàn toàn trên máy của bạn: AI Ollama tạo bài và chấm Viết/Nói, trình duyệt đọc và nhận dạng giọng nói.'),
+        h('p', null, 'LingoOwl học tiếng Anh, tiếng Hàn và tiếng Trung. Ứng dụng chạy hoàn toàn trên máy của bạn: AI Ollama tạo bài, chấm Viết/Nói và làm từ điển song ngữ; trình duyệt đọc và nhận dạng giọng nói.'),
         h('p', null, 'Các bài học được lưu lại sau khi tạo: mọi người học cùng một bài số N, nên xếp hạng công bằng.'))) }, 'ⓘ Về ứng dụng'),
       h('button', { class: 'btn red', onclick: async () => { await api.post('/logout'); ctx.setUser(false); ctx.navigate('/auth'); } }, 'Đăng xuất')),
   );

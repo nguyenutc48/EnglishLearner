@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { h, starsEl } from '../ui.js';
+import { skillName, getLang, levelLabel } from '../lang.js';
 
 export default async function path(root, ctx) {
   const [skill, level] = ctx.params;
@@ -43,8 +44,9 @@ export default async function path(root, ctx) {
   root.append(
     h('div', { class: 'topbar' },
       h('button', { class: 'back', onclick: () => ctx.navigate('/'), 'aria-label': 'Quay lại' }, '←'),
-      h('div', { class: 'title' }, `${sk.emoji} ${sk.name}`),
-      h('span', { class: 'chip green' }, `${lv.emoji} ${lv.name}`)),
+      h('div', { class: 'title' }, `${sk.emoji} ${skillName(sk, ctx.state.user.lang)}`),
+      h('span', { class: 'chip' }, getLang(ctx.state.user.lang).flag),
+      h('span', { class: 'chip green' }, `${lv.emoji} ${lv.name} · ${levelLabel(lv, ctx.state.user.lang)}`)),
     list,
   );
 }

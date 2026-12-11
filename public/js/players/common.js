@@ -1,4 +1,4 @@
-import { h } from '../ui.js';
+import { h, prefs } from '../ui.js';
 
 /** Bước đã hoàn thành (không tính bước mới chỉ "kiểm tra" nhưng chưa xong). */
 export const isDone = (st) => !!st && !!(st.done || st.revealed || st.answered || st.text);
@@ -9,17 +9,32 @@ export function firstMissing(steps, n) {
   return n;
 }
 
-/** Gợi ý chép chính tả: mức 1 = số chữ cái từng từ, 2 = chữ đầu, 3 = hai chữ đầu. */
-export function maskHint(text, level) {
+/**
+ * Gợi ý chép chính tả: mức 1 = số chữ/âm tiết từng từ, 2 = chữ đầu (tiếng Trung: phiên âm pinyin), 3 = hai chữ đầu.
+ */
+export function maskHint(text, level, lang = 'en', rom = '') {
+  if (lang === 'zh') {
+    const chars = Array.from(text).filter((ch) => /[\p{L}\p{N}]/u.test(ch));
+    if (level === 1) return chars.map(() => '＿').join(' ');
+    if (level === 2 && rom) return rom;
+    const keep = level >= 3 ? 2 : 1;
+    return chars.map((ch, i) => (i < keep ? ch : '＿')).join(' ');
+  }
   return text
     .split(/\s+/)
     .map((w) => {
-      const core = w.replace(/[^A-Za-z'’]/g, '');
+      const core = w.replace(/[^\p{L}\p{N}'’]/gu, '');
       if (!core) return w;
+      const letters = Array.from(core);
       const keep = level >= 3 ? 2 : level === 2 ? 1 : 0;
-      return core.slice(0, keep) + '_'.repeat(Math.max(1, core.length - keep));
+      return letters.slice(0, keep).join('') + '_'.repeat(Math.max(1, letters.length - keep));
     })
     .join('  ');
+}
+
+/** Dòng phiên âm (pinyin / romaja) nếu bài có và người học bật hiển thị. */
+export function romLine(rom, cls = 'rom') {
+  return rom && prefs.rom ? h('div', { class: cls }, rom) : null;
 }
 
 export function scoreChip(score) {

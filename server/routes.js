@@ -17,7 +17,11 @@ import {
 } from './gamification.js';
 import { HttpError, clamp, dayKey, round2 } from './util.js';
 import { build } from './build.js';
-import { lookup, normalizeQuery, detectDir } from './dict.js';
+import { lookup, normalizeQuery, detectDir, parseDir } from './dict.js';
+import { LANGS, LANG_IDS, DEFAULT_LANG } from './languages.js';
+import { APP_NAME, APP_TAGLINE } from './brand.js';
+
+const langOf = (u) => (LANGS[u?.lang] ? u.lang : DEFAULT_LANG);
 
 export const api = express.Router();
 // Mọi phản hồi API kèm mã build: client so sánh để biết server đã được nâng cấp và tự cập nhật.
@@ -32,7 +36,7 @@ const AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐵', '🐙', '🦄',
 function publicUser(u) {
   const today = dayKey();
   return {
-    id: u.id, username: u.username, displayName: u.display_name, avatar: u.avatar, level: u.level, dailyGoal: u.daily_goal,
+    id: u.id, username: u.username, displayName: u.display_name, avatar: u.avatar, level: u.level, lang: langOf(u), dailyGoal: u.daily_goal,
     totalXp: u.total_xp, streak: effectiveStreak(u, today), bestStreak: u.best_streak, freezes: u.freezes,
     activeToday: u.last_active === today, xpToday: xpToday(u.id, today), league: leagueOf(u.total_xp),
     nextLeague: LEAGUES.find((l) => l.min > u.total_xp) || null,
@@ -48,6 +52,7 @@ api.get('/health', wrap(async (_req, res) => {
 api.get('/curriculum', (_req, res) => {
   res.json({
     levels: LEVELS.map(({ guide, s, wmin, wmax, turns, wpm, ...rest }) => ({ ...rest, wpm })),
+    langs: Object.values(LANGS).map(({ punct, ...rest }) => rest), app: { name: APP_NAME, tagline: APP_TAGLINE },
     skills: SKILLS, leagues: LEAGUES, badges: BADGES, avatars: AVATARS, dailyXpCap: config.dailyXpCap,
     allowRegister: config.allowRegister,
   });
@@ -56,19 +61,20 @@ api.get('/curriculum', (_req, res) => {
 /* ------------------------------- Tài khoản ------------------------------- */
 api.post('/register', wrap(async (req, res) => {
   if (!config.allowRegister) throw new HttpError(403, 'Hệ thống đang đóng đăng ký');
-  const { username = '', password = '', displayName = '', avatar = '🦊', level = 'a1' } = req.body || {};
+  const { username = '', password = '', displayName = '', avatar = '🦊', level = 'a1', lang = DEFAULT_LANG } = req.body || {};
   if (!/^[a-zA-Z0-9_.]{3,20}$/.test(username)) throw new HttpError(400, 'Tên đăng nhập 3-20 ký tự: chữ, số, _ hoặc .');
   if (String(password).length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
   const name = String(displayName).trim().slice(0, 24) || username;
   if (!getLevel(level)) throw new HttpError(400, 'Cấp độ không hợp lệ');
+  if (!LANGS[lang]) throw new HttpError(400, 'Ngôn ngữ không hợp lệ');
   if (db.prepare('SELECT 1 FROM users WHERE username=?').get(username)) throw new HttpError(409, 'Tên đăng nhập đã tồn tại');
   const { salt, hash } = hashPassword(String(password));
-  const r = db.prepare('INSERT INTO users (username, display_name, pass_hash, salt, avatar, level, created_at) VALUES (?,?,?,?,?,?,?)').run(
-    username, name, hash, salt, AVATARS.includes(avatar) ? avatar : '🦊', level, Date.now(),
+  const r = db.prepare('INSERT INTO users (username, display_name, pass_hash, salt, avatar, level, lang, created_at) VALUES (?,?,?,?,?,?,?,?)').run(
+    username, name, hash, salt, AVATARS.includes(avatar) ? avatar : '🦊', level, lang, Date.now(),
   );
   const id = Number(r.lastInsertRowid);
   setSessionCookie(req, res, createSession(id));
-  warmUp([level]);
+  warmUp([[lang, level]]);
   res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)) });
 }));
 
@@ -95,24 +101,25 @@ api.post('/logout', (req, res) => {
 api.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
 
 api.patch('/me', requireAuth, (req, res) => {
-  const { displayName, avatar, level, dailyGoal } = req.body || {};
+  const { displayName, avatar, level, dailyGoal, lang } = req.body || {};
   const u = req.user;
   const name = displayName !== undefined ? String(displayName).trim().slice(0, 24) || u.display_name : u.display_name;
   const av = AVATARS.includes(avatar) ? avatar : u.avatar;
   const lv = level && getLevel(level) ? level : u.level;
   const goal = dailyGoal !== undefined ? clamp(Math.round(Number(dailyGoal) || u.daily_goal), 10, 500) : u.daily_goal;
-  db.prepare('UPDATE users SET display_name=?, avatar=?, level=?, daily_goal=? WHERE id=?').run(name, av, lv, goal, u.id);
-  if (lv !== u.level) warmUp([lv]);
+  const lg = lang && LANGS[lang] ? lang : langOf(u);
+  db.prepare('UPDATE users SET display_name=?, avatar=?, level=?, daily_goal=?, lang=? WHERE id=?').run(name, av, lv, goal, lg, u.id);
+  if (lv !== u.level || lg !== langOf(u)) warmUp([[lg, lv]]);
   res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)) });
 });
 
 /* ------------------------------- Tiến độ & lộ trình ------------------------------- */
 
 /** Bài đầu tiên chưa đạt (>=50%) của (skill, level) — bài kế tiếp được mở khoá. */
-function passedSet(userId, skill, level) {
+function passedSet(userId, lang, skill, level) {
   const rows = db
-    .prepare(`SELECT l.idx, p.best_score FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=? AND l.skill=? AND l.level=?`)
-    .all(userId, skill, level);
+    .prepare(`SELECT l.idx, p.best_score FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=? AND l.lang=? AND l.skill=? AND l.level=?`)
+    .all(userId, lang, skill, level);
   const map = new Map(rows.map((r) => [r.idx, r.best_score]));
   let next = 1;
   while ((map.get(next) ?? 0) >= PASS_SCORE) next++;
@@ -125,30 +132,32 @@ function checkSkillLevel(skill, level) {
 
 api.get('/home', requireAuth, (req, res) => {
   const level = getLevel(req.query.level) ? req.query.level : req.user.level;
+  const lang = langOf(req.user);
   const skills = SKILLS.map((s) => {
-    const { map, next } = passedSet(req.user.id, s.id, level);
-    const meta = lessonMeta(s.id, level, next);
+    const { map, next } = passedSet(req.user.id, lang, s.id, level);
+    const meta = lessonMeta(s.id, level, next, lang);
     const done = [...map.values()].filter((v) => v >= PASS_SCORE).length;
-    const row = db.prepare('SELECT content FROM lessons WHERE skill=? AND level=? AND idx=?').get(s.id, level, next);
+    const row = db.prepare('SELECT content FROM lessons WHERE lang=? AND skill=? AND level=? AND idx=?').get(lang, s.id, level, next);
     const title = row ? JSON.parse(row.content).titleVi : null;
     return { skill: s.id, level, next, done, meta, ready: !!row, title };
   });
-  res.json({ user: publicUser(req.user), level, skills });
+  res.json({ user: publicUser(req.user), level, lang, skills });
 });
 
 api.get('/path/:skill/:level', requireAuth, (req, res) => {
   const { skill, level } = req.params;
   checkSkillLevel(skill, level);
-  const { map, next } = passedSet(req.user.id, skill, level);
+  const lang = langOf(req.user);
+  const { map, next } = passedSet(req.user.id, lang, skill, level);
   const extra = clamp(parseInt(req.query.extra, 10) || 0, 0, 400);
   const last = Math.min(next + 7 + extra, 1000);
   const titles = new Map(
-    db.prepare('SELECT idx, content FROM lessons WHERE skill=? AND level=? AND idx<=?').all(skill, level, last)
+    db.prepare('SELECT idx, content FROM lessons WHERE lang=? AND skill=? AND level=? AND idx<=?').all(lang, skill, level, last)
       .map((r) => [r.idx, JSON.parse(r.content)]),
   );
   const lessons = [];
   for (let idx = 1; idx <= last; idx++) {
-    const m = lessonMeta(skill, level, idx);
+    const m = lessonMeta(skill, level, idx, lang);
     const best = map.get(idx);
     const c = titles.get(idx);
     lessons.push({
@@ -156,14 +165,14 @@ api.get('/path/:skill/:level', requireAuth, (req, res) => {
       status: idx < next ? 'done' : idx === next ? 'current' : 'locked', ready: !!c, title: c?.titleVi || null, emoji: c?.emoji || null,
     });
   }
-  res.json({ skill, level, next, lessons, hasMore: last < 1000 });
+  res.json({ skill, level, lang, next, lessons, hasMore: last < 1000 });
 });
 
 /* ------------------------------- Bài học & lượt làm ------------------------------- */
 
 function publicLesson(lesson) {
-  const m = lessonMeta(lesson.skill, lesson.level, lesson.idx);
-  return { id: lesson.id, skill: lesson.skill, level: lesson.level, idx: lesson.idx, topic: lesson.topic, meta: m, content: lesson.content };
+  const m = lessonMeta(lesson.skill, lesson.level, lesson.idx, lesson.lang);
+  return { id: lesson.id, lang: lesson.lang, skill: lesson.skill, level: lesson.level, idx: lesson.idx, topic: lesson.topic, meta: m, content: lesson.content };
 }
 
 api.get('/lesson/:skill/:level/:idx', requireAuth, wrap(async (req, res) => {
@@ -171,12 +180,13 @@ api.get('/lesson/:skill/:level/:idx', requireAuth, wrap(async (req, res) => {
   const idx = parseInt(req.params.idx, 10);
   checkSkillLevel(skill, level);
   if (!Number.isInteger(idx) || idx < 1 || idx > 1000) throw new HttpError(400, 'Số bài không hợp lệ');
-  const { next } = passedSet(req.user.id, skill, level);
+  const lang = langOf(req.user);
+  const { next } = passedSet(req.user.id, lang, skill, level);
   if (idx > next) throw new HttpError(403, 'Hãy hoàn thành các bài trước để mở khoá bài này', 'locked');
 
-  const lesson = await getLesson(skill, level, idx, 0);
-  prefetch(skill, level, idx + 1, 1);
-  prefetch(skill, level, idx + 2, 2);
+  const lesson = await getLesson(lang, skill, level, idx, 0);
+  prefetch(lang, skill, level, idx + 1, 1);
+  prefetch(lang, skill, level, idx + 2, 2);
 
   // Tiếp tục lượt đang làm dở (trong 6 giờ) hoặc tạo lượt mới
   let at = db.prepare(`SELECT * FROM attempts WHERE user_id=? AND lesson_id=? AND status='open' AND started_at>? ORDER BY id DESC LIMIT 1`)
@@ -218,9 +228,9 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       st.revealed = true;
       st.done = true;
       st.cap = 0.5;
-      out = { expected, vi: c.sentences[step].vi, score: stepFinal(st) };
+      out = { expected, vi: c.sentences[step].vi, rom: c.sentences[step].rom, score: stepFinal(st) };
     } else {
-      const d = dictationDiff(expected, maxLen(b.answer, 400));
+      const d = dictationDiff(expected, maxLen(b.answer, 400), lesson.lang);
       st.tries += 1;
       st.hints = Math.max(st.hints || 0, clamp(parseInt(b.hints, 10) || 0, 0, 3));
       st.answer = maxLen(b.answer, 400);
@@ -230,7 +240,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       const perfect = d.accuracy >= 0.999;
       if (perfect) st.done = true; // câu chỉ "xong" khi gõ đúng hoặc xem đáp án; sai thì vào lại vẫn ở câu này
       out = { accuracy: d.accuracy, tokens: d.tokens, perfect, score: stepFinal(st), tries: st.tries };
-      if (perfect) { out.expected = expected; out.vi = c.sentences[step].vi; }
+      if (perfect) { out.expected = expected; out.vi = c.sentences[step].vi; out.rom = c.sentences[step].rom; }
     }
   } else if (lesson.skill === 'writing') {
     const s = c.sentences[step];
@@ -238,10 +248,10 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       st.revealed = true;
       st.done = true;
       st.cap = 0.2;
-      out = { reference: s.en, alt: s.alt, score: stepFinal(st) };
+      out = { reference: s.en, alt: s.alt, rom: s.rom, score: stepFinal(st) };
     } else {
       const text = maxLen(b.text, 400).trim();
-      if (text.length < 2) throw new HttpError(400, 'Hãy viết câu tiếng Anh trước khi kiểm tra');
+      if (text.length < 2) throw new HttpError(400, 'Hãy viết câu trả lời trước khi kiểm tra');
       const ev = await evaluateWriting({ lesson, step, text, level: lesson.level });
       if (b.mode === 'submit') {
         st.tries += 1;
@@ -249,7 +259,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
         const score = round2(Math.max(0, ev.score - Math.min(0.15, 0.05 * (st.tries - 1))));
         if (score >= st.best) st.text = text;
         st.best = Math.max(st.best, score);
-        out = { ...ev, reference: s.en, alt: s.alt, score: stepFinal(st), submitted: true };
+        out = { ...ev, reference: s.en, alt: s.alt, rom: s.rom, score: stepFinal(st), submitted: true };
       } else {
         const { score, ...rest } = ev; // khi chỉ kiểm tra: không lộ điểm hay đáp án
         out = { ...rest, checked: true };
@@ -261,7 +271,7 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       st.revealed = true;
       st.done = true;
       st.cap = 0.1;
-      out = { sample: t.sample, score: stepFinal(st) };
+      out = { sample: t.sample, sampleRom: t.sampleRom, score: stepFinal(st) };
     } else {
       const text = maxLen(b.text, 300).trim();
       if (text.length < 2) throw new HttpError(400, 'Hãy nói hoặc gõ câu trả lời của bạn');
@@ -273,14 +283,14 @@ api.post('/attempts/:id/step', requireAuth, wrap(async (req, res) => {
       const pen = (st.hint ? 0.1 : 0) + Math.min(0.2, 0.1 * (st.tries - 1));
       const score = round2(Math.max(0, ev.score - pen));
       st.best = Math.max(st.best, score);
-      out = { ...ev, sample: t.sample, score: stepFinal(st), thisScore: score };
+      out = { ...ev, sample: t.sample, sampleRom: t.sampleRom, score: stepFinal(st), thisScore: score };
     }
   } else if (lesson.skill === 'reading') {
     if (step === 0) {
       let cov = 0;
       let matched = [];
       if (typeof b.transcript === 'string' && b.transcript.trim()) {
-        const r = readingCoverage(c.sentences.join(' '), maxLen(b.transcript, 4000));
+        const r = readingCoverage(c.sentences.join(lesson.lang === 'zh' ? '' : ' '), maxLen(b.transcript, 4000), lesson.lang);
         cov = r.coverage;
         matched = r.matched;
       } else if (b.self) {
@@ -318,7 +328,7 @@ api.post('/attempts/:id/finish', requireAuth, wrap(async (req, res) => {
   const total = weights.reduce((a, b) => a + b, 0);
   const sum = weights.reduce((a, w, i) => a + w * stepFinal(steps[i]), 0);
   const score = round2(sum / total);
-  const m = lessonMeta(lesson.skill, lesson.level, lesson.idx);
+  const m = lessonMeta(lesson.skill, lesson.level, lesson.idx, lesson.lang);
   const u = req.user;
 
   const result = tx(() => {
@@ -331,7 +341,7 @@ api.post('/attempts/:id/finish', requireAuth, wrap(async (req, res) => {
     const streakInfo = passed ? touchStreak(u.id) : { streak: effectiveStreak(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)), extended: false };
     const rate = streakBonusRate(streakInfo.streak);
     const bonus = Math.round(delta * rate);
-    const gained = delta > 0 ? addXp(u.id, { lessonId: lesson.id, skill: lesson.skill, level: lesson.level, base: delta, bonus }) : { base: 0, bonus: 0, total: 0, capped: false };
+    const gained = delta > 0 ? addXp(u.id, { lessonId: lesson.id, skill: lesson.skill, level: lesson.level, lang: lesson.lang, base: delta, bonus }) : { base: 0, bonus: 0, total: 0, capped: false };
 
     const now = Date.now();
     if (prev) {
@@ -346,8 +356,8 @@ api.post('/attempts/:id/finish', requireAuth, wrap(async (req, res) => {
     return { gained, baseXp, delta, bonusRate: rate, streak: streakInfo.streak, passed, newBadges, firstTime: !prev || (prev.first_done_at == null && passed) };
   });
 
-  const { next } = passedSet(u.id, lesson.skill, lesson.level);
-  prefetch(lesson.skill, lesson.level, next, 1);
+  const { next } = passedSet(u.id, lesson.lang, lesson.skill, lesson.level);
+  prefetch(lesson.lang, lesson.skill, lesson.level, next, 1);
   const fresh = db.prepare('SELECT * FROM users WHERE id=?').get(u.id);
   res.json({
     score, stars: starsFor(score), passed: result.passed, maxXp: m.maxXp, baseXp: result.baseXp, previousBestXp: result.baseXp - result.delta,
@@ -357,9 +367,9 @@ api.post('/attempts/:id/finish', requireAuth, wrap(async (req, res) => {
   });
 }));
 
-/* ------------------------------- Từ điển Việt <-> Anh ------------------------------- */
+/* ------------------------------- Từ điển Việt <-> Anh / Hàn / Trung ------------------------------- */
 api.get('/dict', requireAuth, wrap(async (req, res) => {
-  const data = await lookup(req.query.q, req.query.dir);
+  const data = await lookup(req.query.q, req.query.dir, langOf(req.user));
   const saved = !!db.prepare('SELECT 1 FROM saved_words WHERE user_id=? AND dir=? AND q=?').get(req.user.id, data.dir, data.query);
   res.json({ ...data, saved });
 }));
@@ -370,14 +380,14 @@ api.get('/words', requireAuth, (req, res) => {
 });
 
 api.post('/words', requireAuth, wrap(async (req, res) => {
-  const data = await lookup(req.body?.q, req.body?.dir);
+  const data = await lookup(req.body?.q, req.body?.dir, langOf(req.user));
   db.prepare('INSERT OR REPLACE INTO saved_words (user_id, dir, q, data, ts) VALUES (?,?,?,?,?)').run(req.user.id, data.dir, data.query, JSON.stringify(data), Date.now());
   res.json({ ok: true, ...data, saved: true });
 }));
 
 api.delete('/words', requireAuth, (req, res) => {
   const q = normalizeQuery(req.body?.q ?? req.query.q);
-  const dir = req.body?.dir || req.query.dir || detectDir(q);
+  const dir = req.body?.dir || req.query.dir || detectDir(q, langOf(req.user));
   db.prepare('DELETE FROM saved_words WHERE user_id=? AND dir=? AND (q=? OR q=?)').run(req.user.id, dir, q, q.toLowerCase());
   res.json({ ok: true });
 });
@@ -386,16 +396,18 @@ api.delete('/words', requireAuth, (req, res) => {
 api.get('/leaderboard', requireAuth, (req, res) => {
   const period = ['today', 'week', 'month', 'all'].includes(req.query.period) ? req.query.period : 'week';
   const level = getLevel(req.query.level) ? req.query.level : null;
-  res.json(leaderboard({ period, level, userId: req.user.id }));
+  const lang = LANGS[req.query.lang] ? req.query.lang : null;
+  res.json(leaderboard({ period, level, lang, userId: req.user.id }));
 });
 
 api.get('/stats', requireAuth, (req, res) => {
-  res.json({ user: publicUser(req.user), ...userStats(req.user.id) });
+  const lang = LANGS[req.query.lang] ? req.query.lang : langOf(req.user);
+  res.json({ user: publicUser(req.user), lang, ...userStats(req.user.id, lang) });
 });
 
 // Đã hoàn thành bao nhiêu bài trong từng cấp (để gợi ý lên cấp)
 api.get('/levels/progress', requireAuth, (req, res) => {
-  const rows = db.prepare(`SELECT l.level, l.skill, COUNT(*) AS n FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=? AND p.best_score>=? GROUP BY l.level, l.skill`)
+  const rows = db.prepare(`SELECT l.lang, l.level, l.skill, COUNT(*) AS n FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE p.user_id=? AND p.best_score>=? GROUP BY l.lang, l.level, l.skill`)
     .all(req.user.id, PASS_SCORE);
   res.json({ rows });
 });

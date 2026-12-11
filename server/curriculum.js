@@ -1,4 +1,5 @@
 import { clamp, hashInt, lerp } from './util.js';
+import { LEVEL_GUIDES, langOrDefault } from './languages.js';
 
 /**
  * GIÁO TRÌNH — toàn bộ phần "độ khó" là hàm THUẦN của (kỹ năng, cấp độ, số thứ tự bài).
@@ -105,6 +106,10 @@ export const isChallenge = (idx) => idx % 5 === 0;
 export function getLevel(id) {
   return LEVELS.find((l) => l.id === id);
 }
+/** Hướng dẫn trình độ gửi cho AI theo ngôn ngữ (tiếng Anh dùng CEFR có sẵn). */
+export function levelGuide(level, lang = 'en') {
+  return LEVEL_GUIDES[lang]?.[level] || getLevel(level).guide;
+}
 export function getSkill(id) {
   return SKILLS.find((s) => s.id === id);
 }
@@ -115,12 +120,16 @@ export function difficultyOf(idx) {
   return isChallenge(idx) ? clamp(t + 0.12, 0, 1) : t;
 }
 
-/** Metadata xác định (deterministic) của một bài — không cần AI. */
-export function lessonMeta(skill, level, idx) {
+/**
+ * Metadata xác định (deterministic) của một bài — không cần AI.
+ * Độ dài câu và tốc độ đọc được quy đổi theo ngôn ngữ (ko: cụm từ, zh: chữ); tiếng Anh giữ nguyên như cũ.
+ */
+export function lessonMeta(skill, level, idx, lang = 'en') {
+  const LG = langOrDefault(lang);
   const L = getLevel(level);
   const t = difficultyOf(idx);
   const topics = topicsFor(level);
-  const off = hashInt(`${skill}|${level}`);
+  const off = hashInt(lang === 'en' ? `${skill}|${level}` : `${lang}|${skill}|${level}`);
   const topic = topics[(off + idx * 7) % topics.length];
   const fm = FORMATS[skill];
   const formats = level === 'kids' ? fm.kids : fm.default;
@@ -130,9 +139,9 @@ export function lessonMeta(skill, level, idx) {
   if (skill === 'writing') sentences = Math.max(2, Math.round(sentences * 0.75));
   if (skill === 'reading') sentences = sentences + 1;
   const turns = Math.round(lerp(L.turns[0], L.turns[1], t));
-  const wmin = Math.round(lerp(L.wmin[0], L.wmin[1], t));
-  const wmax = Math.round(lerp(L.wmax[0], L.wmax[1], t));
-  const wpm = Math.round(lerp(L.wpm[0], L.wpm[1], t));
+  const wmin = Math.max(2, Math.round(lerp(L.wmin[0], L.wmin[1], t) * LG.lenFactor));
+  const wmax = Math.max(wmin + 1, Math.round(lerp(L.wmax[0], L.wmax[1], t) * LG.lenFactor));
+  const wpm = Math.round(lerp(L.wpm[0], L.wpm[1], t) * LG.speedFactor);
   const units = skill === 'speaking' ? turns : sentences;
   const challenge = isChallenge(idx);
   const questions = skill === 'reading' ? (t < 0.3 ? 2 : 3) : 0;
@@ -141,7 +150,7 @@ export function lessonMeta(skill, level, idx) {
   maxXp = Math.max(10, Math.round(maxXp));
 
   return {
-    skill, level, idx, topic, format, sentences, turns, wmin, wmax, wpm, questions,
+    lang, skill, level, idx, topic, format, sentences, turns, wmin, wmax, wpm, questions,
     difficulty: Math.round(t * 100) / 100,
     stars: 1 + Math.min(4, Math.floor(t * 5)), // độ khó hiển thị 1..5
     challenge, maxXp,

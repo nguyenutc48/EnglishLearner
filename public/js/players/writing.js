@@ -1,10 +1,13 @@
 import { h, toast, sfx, add } from '../ui.js';
-import { firstMissing, scoreChip } from './common.js';
+import { firstMissing, scoreChip, romLine } from './common.js';
+import { getLang } from '../lang.js';
 
 export default async function writing(body, lesson, attempt, H) {
   const c = lesson.content;
+  const TL = lesson.lang || 'en';
+  const LG = getLang(TL);
   const n = c.sentences.length;
-  const mine = []; // câu tiếng Anh người học đã nộp
+  const mine = []; // câu ngoại ngữ người học đã nộp
   for (let k = 0; k < n; k++) if (attempt.steps[k]?.text) mine[k] = attempt.steps[k].text;
   let frontier = firstMissing(attempt.steps, n); // câu đầu tiên chưa xong
   let i = frontier; // câu đang xem (có thể quay lại các câu đã làm)
@@ -19,8 +22,8 @@ export default async function writing(body, lesson, attempt, H) {
 
     const para = h('div', { class: 'vi-paragraph' }, c.sentences.map((x, k) => h('span', { class: `s ${k === i ? 'cur' : k < i ? 'done' : ''}` }, x.vi, ' ')));
     const input = h('textarea', {
-      class: 'input', rows: 3, placeholder: 'Viết câu tiếng Anh của bạn… (AI sẽ không tự sửa, chỉ gợi ý khi bạn bấm Kiểm tra)',
-      spellcheck: 'true', autocorrect: 'off', autocomplete: 'off', autocapitalize: 'sentences', 'aria-label': 'Bản dịch tiếng Anh',
+      class: 'input', rows: 3, placeholder: `Viết câu ${LG.name.toLowerCase()} của bạn… (AI sẽ không tự sửa, chỉ gợi ý khi bạn bấm Kiểm tra)`, lang: TL,
+      spellcheck: TL === 'en' ? 'true' : 'false', autocorrect: 'off', autocomplete: 'off', autocapitalize: TL === 'en' ? 'sentences' : 'off', 'aria-label': `Bản dịch ${LG.name.toLowerCase()}`,
     });
     if (mine[i]) input.value = mine[i];
     const out = h('div');
@@ -31,14 +34,14 @@ export default async function writing(body, lesson, attempt, H) {
 
     const gl = c.glossary?.length
       ? h('div', { class: 'col', style: 'gap:6px' }, h('div', { class: 'small muted' }, '📌 Từ gợi ý'),
-        h('div', { class: 'glossary' }, c.glossary.map((g) => h('span', { class: 'chip blue', title: g.en }, `${g.vi} = ${g.en}`))))
+        h('div', { class: 'glossary' }, c.glossary.map((g) => h('span', { class: 'chip blue', title: g.en }, `${g.vi} = ${g.en}${g.rom ? ` (${g.rom})` : ''}`))))
       : null;
 
     const mineBox = h('div', { class: 'mine small' });
     function drawMine() {
       const parts = mine.slice(0, i).filter(Boolean);
       mineBox.classList.toggle('hidden', !parts.length);
-      mineBox.replaceChildren(h('div', { class: 'muted' }, '✍️ Bản dịch của bạn đến giờ'), h('div', { 'data-tap': 'en' }, parts.join(' ')));
+      mineBox.replaceChildren(h('div', { class: 'muted' }, '✍️ Bản dịch của bạn đến giờ'), h('div', { 'data-tap': TL, lang: TL }, parts.join(TL === 'zh' ? '' : ' ')));
     }
     drawMine();
 
@@ -59,7 +62,7 @@ export default async function writing(body, lesson, attempt, H) {
       nodes.push(box);
       if (final) {
         nodes.push(h('div', { class: 'card tight small', style: 'margin-top:10px' }, h('div', { class: 'muted' }, 'Câu mẫu (tham khảo)'),
-          h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
+          h('div', { style: 'font-weight:800', 'data-tap': TL, lang: TL }, r.reference), romLine(r.rom), r.alt ? h('div', { class: 'muted', 'data-tap': TL, lang: TL }, `hoặc: ${r.alt}`) : null));
       }
       return nodes;
     }
@@ -75,7 +78,7 @@ export default async function writing(body, lesson, attempt, H) {
 
     async function run(mode) {
       const text = input.value.trim();
-      if (text.length < 2) { toast('Hãy viết câu tiếng Anh trước nhé', 'err'); input.focus(); return; }
+      if (text.length < 2) { toast(`Hãy viết câu ${LG.name.toLowerCase()} trước nhé`, 'err'); input.focus(); return; }
       if (busy) return;
       busy = true; checkBtn.disabled = submitBtn.disabled = true;
       const orig = (mode === 'check' ? checkBtn : submitBtn).textContent;
@@ -110,7 +113,7 @@ export default async function writing(body, lesson, attempt, H) {
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { reveal: true });
-        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
+        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': TL, lang: TL }, r.reference), romLine(r.rom), r.alt ? h('div', { class: 'muted', 'data-tap': TL, lang: TL }, `hoặc: ${r.alt}`) : null));
         markDone();
         sampleShown = true;
         skipBtn.classList.add('hidden');
@@ -124,7 +127,7 @@ export default async function writing(body, lesson, attempt, H) {
         i > 0 ? h('button', { class: 'btn sm ghost', onclick: back, 'aria-label': 'Quay lại câu trước' }, '‹ Câu trước') : null),
       h('div', { class: 'card', style: 'margin:8px 0 12px' }, para),
       gl,
-      h('h3', { style: 'margin:12px 0 6px' }, `Dịch sang tiếng Anh: `, h('span', { style: 'color:var(--orange-d)' }, `“${s.vi}”`)),
+      h('h3', { style: 'margin:12px 0 6px' }, `Dịch sang ${LG.name.toLowerCase()}: `, h('span', { style: 'color:var(--orange-d)' }, `“${s.vi}”`)),
       input,
       h('div', { class: 'small muted', style: 'margin:4px 0 10px' }, '🔍 Kiểm tra: chỉ ra lỗi chính tả & hướng đi, không tự sửa câu của bạn. Nộp câu: tính điểm và hiện câu mẫu.'),
       bottom, h('div', { class: 'center', style: 'margin-top:6px' }, skipBtn), out, h('div', { style: 'height:10px' }), mineBox);

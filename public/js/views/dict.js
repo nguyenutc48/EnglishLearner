@@ -1,20 +1,32 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
-import { fetchEntry, history, renderEntry, setSaved } from '../lookup.js';
+import { fetchEntry, history, renderEntry, setSaved, dirInfo, dirTag } from '../lookup.js';
+import { getLang } from '../lang.js';
+
+const VI_RE = /[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/i;
 
 export default async function dict(root, ctx) {
   let dir = ctx.query.get('dir') || '';
+  // ngôn ngữ của từ điển: mặc định là ngôn ngữ đang học (hoặc theo hướng dịch được truyền vào)
+  let L = dir ? dirInfo(dir).lang : ctx.state.user.lang;
   let tab = 'history';
   const input = h('input', {
-    class: 'input', type: 'search', placeholder: 'Nhập từ hoặc câu tiếng Anh / tiếng Việt…', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
+    class: 'input', type: 'search', placeholder: 'Nhập từ hoặc câu (Anh · Hàn · Trung · Việt)…', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
     'aria-label': 'Từ cần tra', value: ctx.query.get('q') || '',
   });
   const result = h('div', { class: 'card hidden' });
   const list = h('div', { class: 'col' });
   const dirBox = h('div', { class: 'pill-tabs seg' });
+  const langBox = h('div', { class: 'lang-pick compact' });
 
-  const drawDir = () => dirBox.replaceChildren(...[['', 'Tự nhận'], ['en2vi', 'Anh → Việt'], ['vi2en', 'Việt → Anh']].map(([v, t]) => h('button', { type: 'button', class: dir === v ? 'on' : '', onclick: () => { dir = v; drawDir(); if (input.value.trim()) search(); } }, t)));
+  const drawDir = () => {
+    const n = getLang(L).short;
+    dirBox.replaceChildren(...[['', 'Tự nhận'], [`${L}2vi`, `${n} → Việt`], [`vi2${L}`, `Việt → ${n}`]].map(([v, t]) => h('button', { type: 'button', class: dir === v ? 'on' : '', onclick: () => { dir = v; drawDir(); if (input.value.trim()) search(); } }, t)));
+    langBox.replaceChildren(...ctx.state.cur.langs.map((l) => h('button', { type: 'button', class: `lang-opt ${l.id === L ? 'on' : ''}`, onclick: () => { L = l.id; if (dir) dir = dirInfo(dir).toVi ? `${L}2vi` : `vi2${L}`; drawDir(); if (input.value.trim()) search(); } }, h('span', { class: 'flag' }, l.flag), h('span', { class: 'nm' }, h('b', null, l.short)))));
+  };
   drawDir();
+  // "Tự nhận": gõ tiếng Việt có dấu thì dịch sang ngôn ngữ đang chọn; chữ Hàn/Hán/Latin do máy chủ nhận ra
+  const dirFor = (q) => dir || (VI_RE.test(q) ? `vi2${L}` : '');
 
   async function search(q = input.value.trim(), d = dir) {
     if (!q) { input.focus(); return; }
@@ -22,7 +34,7 @@ export default async function dict(root, ctx) {
     result.classList.remove('hidden');
     result.replaceChildren(h('div', { class: 'row', style: 'justify-content:center;padding:18px' }, h('div', { class: 'spinner sm' }), h('span', { class: 'muted' }, 'AI đang tra…')));
     try {
-      const data = await fetchEntry(q, d);
+      const data = await fetchEntry(q, d || dirFor(q));
       result.replaceChildren(renderEntry(data, { onSave: async (x) => { const s = await setSaved(x); if (tab === 'saved') drawList(); return s; } }));
       if (tab === 'history') drawList();
     } catch (e) {
@@ -50,7 +62,7 @@ export default async function dict(root, ctx) {
 
   function wordRow(x, open, remove) {
     return h('div', { class: 'lb-row', role: 'button', tabindex: 0, style: 'cursor:pointer', onclick: open, onkeydown: (e) => e.key === 'Enter' && open() },
-      h('span', { class: 'chip blue' }, x.dir === 'en2vi' ? 'EN→VI' : 'VI→EN'),
+      h('span', { class: 'chip blue' }, dirTag(x.dir)),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', { class: 'name', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, x.headword && x.kind !== 'text' ? x.headword : x.query),
         h('div', { class: 'small muted', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, x.translation)),
@@ -64,11 +76,11 @@ export default async function dict(root, ctx) {
 
   input.addEventListener('keydown', (e) => e.key === 'Enter' && search());
   root.append(
-    h('div', { class: 'topbar' }, h('div', { class: 'title' }, '📚 Từ điển Anh ⇄ Việt')),
+    h('div', { class: 'topbar' }, h('div', { class: 'title' }, '📚 Từ điển Anh · Hàn · Trung ⇄ Việt')),
     h('div', { class: 'col' },
       h('div', { class: 'row' }, input, h('button', { class: 'btn', onclick: () => search() }, 'Tra')),
-      dirBox,
-      h('div', { class: 'small muted' }, '💡 Trong lúc học: chạm vào một từ tiếng Anh, hoặc bôi đen cả đoạn rồi bấm “Dịch” để tra ngay.'),
+      langBox, dirBox,
+      h('div', { class: 'small muted' }, '💡 Trong lúc học: chạm vào một từ (Anh, Hàn, Trung), hoặc bôi đen cả đoạn rồi bấm “Dịch” để tra ngay.'),
       result, tabs, list));
   drawList();
   if (input.value.trim()) search();

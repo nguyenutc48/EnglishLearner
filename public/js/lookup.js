@@ -1,6 +1,8 @@
 import { api } from './api.js';
 import { h, toast, prefs } from './ui.js';
 import { speak } from './speech.js';
+import { getLang } from './lang.js';
+import { romLine } from './players/common.js';
 
 /* ---------- Lịch sử tra cứu (cục bộ) ---------- */
 const HKEY = 'el_dict_history_v1';
@@ -14,19 +16,31 @@ export const history = {
   clear: () => localStorage.removeItem(HKEY),
 };
 
-/** Phần tiếng Anh của một kết quả (để đọc bằng TTS). */
-export const englishSide = (d) => (d.dir === 'en2vi' ? d.headword || d.query : d.translation);
+/** Phân tích hướng dịch: { lang: ngôn ngữ ngoại ngữ, toVi: dịch sang tiếng Việt? }. */
+export function dirInfo(dir) {
+  const m = /^(?:(en|ko|zh)2vi|vi2(en|ko|zh))$/.exec(dir || '');
+  return m ? { lang: m[1] || m[2], toVi: !!m[1] } : { lang: 'en', toVi: true };
+}
+export const dirLabel = (dir) => { const { lang, toVi } = dirInfo(dir); const n = getLang(lang).short; return toVi ? `${n} → Việt` : `Việt → ${n}`; };
+export const dirTag = (dir) => { const { lang, toVi } = dirInfo(dir); return toVi ? `${lang.toUpperCase()}→VI` : `VI→${lang.toUpperCase()}`; };
+
+/** Phần ngoại ngữ của một kết quả (để đọc bằng TTS). */
+export const targetSide = (d) => (dirInfo(d.dir).toVi ? d.headword || d.query : d.translation);
+export const englishSide = targetSide;
 
 const POS_VI = {
   noun: 'danh từ', verb: 'động từ', adjective: 'tính từ', adverb: 'trạng từ', preposition: 'giới từ', conjunction: 'liên từ',
   pronoun: 'đại từ', interjection: 'thán từ', phrase: 'cụm từ', idiom: 'thành ngữ', determiner: 'từ hạn định', article: 'mạo từ',
+  particle: 'trợ từ', 'measure word': 'lượng từ', numeral: 'số từ', classifier: 'lượng từ',
 };
 
-const speakBtn = (text, title = 'Nghe') => h('button', { class: 'icon-btn sm', type: 'button', title, 'aria-label': title, onclick: (e) => { e.stopPropagation(); speak(text, { rate: 0.9 }); } }, '🔊');
+const speakBtn = (text, title = 'Nghe', lang) => h('button', { class: 'icon-btn sm', type: 'button', title, 'aria-label': title, onclick: (e) => { e.stopPropagation(); speak(text, { rate: 0.9, lang }); } }, '🔊');
 
 /** Vẽ một kết quả tra cứu (dùng cho popup và trang Từ điển). */
 export function renderEntry(d, { onSave } = {}) {
-  const dirLabel = d.dir === 'en2vi' ? 'Anh → Việt' : 'Việt → Anh';
+  const { lang: TL, toVi } = dirInfo(d.dir);
+  const LG = getLang(TL);
+  const label = dirLabel(d.dir);
   const star = onSave
     ? h('button', { class: `star-btn ${d.saved ? 'on' : ''}`, type: 'button', title: d.saved ? 'Bỏ khỏi sổ từ' : 'Lưu vào sổ từ', 'aria-label': 'Lưu vào sổ từ', onclick: async (e) => {
       const b = e.currentTarget; b.disabled = true;
@@ -35,32 +49,38 @@ export function renderEntry(d, { onSave } = {}) {
     : null;
 
   if (d.kind === 'text') {
-    const en = d.dir === 'en2vi' ? d.query : d.translation;
+    const tgt = toVi ? d.query : d.translation;
     return h('div', { class: 'entry col' },
-      h('div', { class: 'row' }, h('span', { class: 'chip blue' }, dirLabel), h('span', { class: 'spacer' }), speakBtn(en, 'Nghe câu tiếng Anh'), star),
-      h('div', { class: 'muted small' }, d.dir === 'en2vi' ? 'Câu gốc' : 'Câu gốc (tiếng Việt)'),
-      h('div', { class: 'entry-q', 'data-tap': d.dir === 'en2vi' ? 'en' : null }, d.query),
+      h('div', { class: 'row' }, h('span', { class: 'chip blue' }, label), h('span', { class: 'spacer' }), speakBtn(tgt, `Nghe câu ${LG.name.toLowerCase()}`, TL), star),
+      h('div', { class: 'muted small' }, toVi ? 'Câu gốc' : 'Câu gốc (tiếng Việt)'),
+      h('div', { class: 'entry-q', 'data-tap': toVi ? TL : null, lang: toVi ? TL : 'vi' }, d.query),
+      toVi && prefs.rom ? romLine(d.rom) : null,
       h('div', { class: 'muted small' }, 'Bản dịch'),
-      h('div', { class: 'entry-tr', 'data-tap': d.dir === 'vi2en' ? 'en' : null }, d.translation),
+      h('div', { class: 'entry-tr', 'data-tap': toVi ? null : TL, lang: toVi ? 'vi' : TL }, d.translation),
+      !toVi && prefs.rom ? romLine(d.rom) : null,
       d.note ? h('div', { class: 'info-box small' }, '💡 ', d.note) : null);
   }
 
+  const phon = d.phonetic ? h('div', { class: 'muted rom-inline' }, d.phonetic) : null;
   return h('div', { class: 'entry col' },
     h('div', { class: 'row' },
       h('div', { style: 'flex:1;min-width:0' },
-        h('div', { class: 'entry-head' }, d.headword),
-        d.phonetic ? h('div', { class: 'muted' }, d.phonetic) : null),
-      speakBtn(englishSide(d), 'Nghe phát âm'), star),
+        h('div', { class: 'entry-head', lang: toVi ? TL : 'vi' }, d.headword),
+        toVi ? phon : null),
+      speakBtn(targetSide(d), 'Nghe phát âm', TL), star),
     h('div', { class: 'row wrap' },
-      h('span', { class: 'chip blue' }, dirLabel),
+      h('span', { class: 'chip blue' }, label),
       d.inflection ? h('span', { class: 'chip orange' }, d.inflection) : null,
-      d.headword.toLowerCase() !== d.query.toLowerCase() && d.dir === 'en2vi' ? h('span', { class: 'chip' }, `từ gốc của “${d.query}”`) : null),
-    h('div', { class: 'entry-tr' }, d.translation),
+      d.alt ? h('span', { class: 'chip', lang: TL, title: TL === 'ko' ? 'Hanja (Hán tự)' : 'Phồn thể' }, `${TL === 'ko' ? '漢' : '繁'} ${d.alt}`) : null,
+      toVi && d.headword.toLowerCase() !== d.query.toLowerCase() ? h('span', { class: 'chip' }, `từ gốc của “${d.query}”`) : null),
+    h('div', { class: 'entry-tr', lang: toVi ? 'vi' : TL }, d.translation),
+    toVi ? null : phon,
     d.senses.map((s) => h('div', { class: 'sense' },
-      h('div', { class: 'row wrap' }, s.pos ? h('span', { class: 'chip purple' }, POS_VI[s.pos] ? `${s.pos} · ${POS_VI[s.pos]}` : s.pos) : null, h('b', null, s.meaning)),
+      h('div', { class: 'row wrap' }, s.pos ? h('span', { class: 'chip purple' }, POS_VI[s.pos] ? `${s.pos} · ${POS_VI[s.pos]}` : s.pos) : null, h('b', { lang: toVi ? 'vi' : TL }, s.meaning)),
       s.note ? h('div', { class: 'small muted' }, s.note) : null,
       (s.examples || []).map((ex) => h('div', { class: 'example' },
-        h('div', { class: 'row' }, h('div', { style: 'flex:1', 'data-tap': 'en' }, ex.en), speakBtn(ex.en, 'Nghe ví dụ')),
+        h('div', { class: 'row' }, h('div', { style: 'flex:1', 'data-tap': TL, lang: TL }, ex.en), speakBtn(ex.en, 'Nghe ví dụ', TL)),
+        romLine(ex.rom, 'rom small'),
         ex.vi ? h('div', { class: 'small muted' }, ex.vi) : null)))),
     h('div', { class: 'small muted' }, 'Kết quả do AI tạo — hãy đối chiếu khi cần độ chính xác cao.'));
 }
@@ -112,7 +132,11 @@ export function openLookup(q, { dir } = {}) {
 }
 
 /* ---------- Chạm vào từ / bôi đen đoạn văn để dịch ---------- */
-function wordAtPoint(x, y) {
+const RE = { en: /[A-Za-z]+(?:['’-][A-Za-z]+)*/g, ko: /[가-힯]+/g };
+const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
+
+/** Từ/cụm tại điểm chạm. en: từ Latin; ko: cụm Hangul (AI tự quy về dạng gốc); zh: dùng Intl.Segmenter tách cụm từ, không có thì lấy 1 chữ. */
+function wordAtPoint(x, y, lang = 'en') {
   let node; let offset;
   if (document.caretPositionFromPoint) {
     const p = document.caretPositionFromPoint(x, y);
@@ -124,15 +148,29 @@ function wordAtPoint(x, y) {
     node = r.startContainer; offset = r.startOffset;
   }
   if (!node || node.nodeType !== 3) return null;
-  const re = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
   const text = node.textContent;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    if (offset >= m.index && offset <= m.index + m[0].length) {
+  const spans = [];
+  if (lang === 'zh') {
+    const HAN = /[㐀-䶿一-鿿豈-﫿]/;
+    if (seg) {
+      for (const sg of seg.segment(text)) if (sg.isWordLike && HAN.test(sg.segment)) spans.push([sg.index, sg.index + sg.segment.length]);
+    }
+    if (!spans.length || !spans.some(([a, b]) => offset >= a && offset <= b)) {
+      const i = Math.min(Math.max(offset, 0), text.length - 1);
+      const j = HAN.test(text[i]) ? i : (i > 0 && HAN.test(text[i - 1]) ? i - 1 : -1);
+      if (j >= 0) spans.push([j, j + 1]);
+    }
+  } else {
+    const re = new RegExp((RE[lang] || RE.en).source, 'g');
+    for (let m = re.exec(text); m; m = re.exec(text)) spans.push([m.index, m.index + m[0].length]);
+  }
+  for (const [a, b] of spans) {
+    if (offset >= a && offset <= b) {
       // phải chạm đúng vào chữ, không phải khoảng trống gần đó
       const range = document.createRange();
-      range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+      range.setStart(node, a); range.setEnd(node, b);
       const hit = [...range.getClientRects()].some((r) => x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3);
-      return hit ? m[0].replace(/^['’-]+|['’-]+$/g, '') : null;
+      return hit ? text.slice(a, b).replace(/^['’-]+|['’-]+$/g, '') : null;
     }
   }
   return null;
@@ -148,8 +186,9 @@ export function initLookup() {
     const host = e.target.closest('[data-tap]');
     if (!host) return;
     if (window.getSelection()?.toString().trim()) return;
-    const w = wordAtPoint(e.clientX, e.clientY);
-    if (w && w.length > 1) openLookup(w, { dir: 'en2vi' });
+    const lang = ['ko', 'zh'].includes(host.dataset.tap) ? host.dataset.tap : 'en';
+    const w = wordAtPoint(e.clientX, e.clientY, lang);
+    if (w && (w.length > 1 || lang === 'zh')) openLookup(w, { dir: `${lang}2vi` });
   });
 
   let t;

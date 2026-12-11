@@ -1,9 +1,12 @@
 import { h, toast, sfx } from '../ui.js';
 import { speak, stopSpeak, startRecognition, sttSupported, ttsSupported } from '../speech.js';
-import { firstMissing, scoreChip } from './common.js';
+import { firstMissing, scoreChip, romLine } from './common.js';
+import { getLang } from '../lang.js';
 
 export default async function speaking(body, lesson, attempt, H) {
   const c = lesson.content;
+  const TL = lesson.lang || 'en';
+  const LG = getLang(TL);
   const n = c.turns.length;
   let i = firstMissing(attempt.steps, n);
   H.setProgress(i, n);
@@ -22,14 +25,14 @@ export default async function speaking(body, lesson, attempt, H) {
       h('div', { class: 'small' }, c.scenarioVi || c.scenario)),
     chat, panel);
 
-  function bubble(who, text, vi, me = false) {
+  function bubble(who, text, vi, me = false, rom = '') {
     const el = h('div', { class: `msg ${me ? 'me' : ''}` },
       h('div', { class: 'avatar sm' }, me ? H.ctx.state.user.avatar : aiAvatar),
       h('div', null, h('div', { class: 'who' }, me ? 'Bạn' : who),
-        h('div', { class: 'bub' }, h('div', { 'data-tap': 'en' }, text), vi ? h('div', { class: 'vi hidden' }, vi) : null)));
+        h('div', { class: 'bub' }, h('div', { 'data-tap': TL, lang: TL }, text), romLine(rom), vi ? h('div', { class: 'vi hidden' }, vi) : null)));
     if (!me) {
       const row = h('div', { class: 'row', style: 'margin-top:4px' },
-        h('button', { class: 'btn sm ghost', onclick: () => speak(text, { rate: kids ? 0.85 : 1 }) }, '🔊'),
+        h('button', { class: 'btn sm ghost', onclick: () => speak(text, { rate: kids ? 0.85 : 1, lang: TL }) }, '🔊'),
         vi ? h('button', { class: 'btn sm ghost', onclick: (e) => { el.querySelector('.vi').classList.toggle('hidden'); e.target.blur(); } }, 'VI') : null);
       el.lastChild.append(row);
     }
@@ -40,15 +43,15 @@ export default async function speaking(body, lesson, attempt, H) {
 
   function turn() {
     const t = c.turns[i];
-    bubble(c.aiRole, t.ai, t.aiVi);
-    if (ttsSupported) speak(t.ai, { rate: kids ? 0.85 : 1 });
+    bubble(c.aiRole, t.ai, t.aiVi, false, t.aiRom);
+    if (ttsSupported) speak(t.ai, { rate: kids ? 0.85 : 1, lang: TL });
     let hintUsed = false;
     let busy = false;
     let heard = '';
     const interim = h('div', { class: 'interim' });
-    const input = h('textarea', { class: 'input', rows: 2, placeholder: 'Gõ câu trả lời của bạn hoặc bấm 🎤 để nói…', autocapitalize: 'sentences', spellcheck: 'false', autocorrect: 'off', 'aria-label': 'Câu trả lời' });
+    const input = h('textarea', { class: 'input', rows: 2, placeholder: 'Gõ câu trả lời của bạn hoặc bấm 🎤 để nói…', lang: TL, autocapitalize: TL === 'en' ? 'sentences' : 'off', spellcheck: 'false', autocorrect: 'off', 'aria-label': 'Câu trả lời' });
     const starters = h('div', { class: 'starters hidden' }, (t.starters || []).map((s) => h('button', { type: 'button', onclick: () => { input.value = `${s.replace(/\.\.\.$/, '').trim()} `; input.focus(); } }, s)));
-    const hintBox = h('div', { class: 'info-box small hidden' }, '💡 Câu mẫu: ', h('b', { 'data-tap': 'en' }, t.sample));
+    const hintBox = h('div', { class: 'info-box small hidden' }, '💡 Câu mẫu: ', h('b', { 'data-tap': TL, lang: TL }, t.sample), romLine(t.sampleRom));
     const hintBtn = h('button', { class: 'btn sm ghost', title: 'Trừ 10% điểm lượt này' }, '💡 Gợi ý');
     const micBtn = sttSupported ? h('button', { class: 'icon-btn rec', 'aria-label': 'Nói', title: 'Bấm để nói, bấm lần nữa để dừng' }, '🎤') : null;
     const sendBtn = h('button', { class: 'btn' }, 'Gửi');
@@ -70,7 +73,7 @@ export default async function speaking(body, lesson, attempt, H) {
       micOn = true; micBtn.classList.add('on'); micBtn.textContent = '⏹';
       interim.textContent = 'Đang nghe…';
       rec = startRecognition({
-        continuous: true,
+        continuous: true, lang: TL,
         onInterim: (x, fin) => { interim.textContent = `${fin} ${x}`.trim() || 'Đang nghe…'; },
         onError: (er) => { toast(er === 'not-allowed' ? 'Hãy cho phép dùng micro (cần localhost hoặc HTTPS)' : `Lỗi micro: ${er}`, 'err'); micOn = false; micBtn.classList.remove('on'); micBtn.textContent = '🎤'; },
       });
@@ -99,7 +102,7 @@ export default async function speaking(body, lesson, attempt, H) {
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { skip: true });
-        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.sample)));
+        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': TL, lang: TL }, r.sample), romLine(r.sampleRom)));
         panel.replaceChildren(out, h('div', { class: 'bottom-bar' }, h('button', { class: 'btn', onclick: nextTurn }, 'Tiếp tục →')));
       } catch (e) { toast(e.message, 'err'); }
     };
@@ -110,9 +113,9 @@ export default async function speaking(body, lesson, attempt, H) {
         h('div', { class: 'ft row' }, r.score >= 0.8 ? '🌟 Tuyệt vời!' : r.score >= 0.5 ? '👍 Khá tốt' : '💪 Thử lại nhé', h('span', { class: 'spacer' }), scoreChip(r.score)));
       if (r.feedbackVi) box.append(h('div', { class: 'fb' }, r.feedbackVi));
       if (r.corrected && r.corrected.trim().toLowerCase() !== r.original.trim().toLowerCase())
-        box.append(h('div', { class: 'card tight small' }, h('div', { class: 'muted' }, 'Câu đã sửa'), h('div', { style: 'font-weight:800;color:var(--green-d)', 'data-tap': 'en' }, r.corrected)));
+        box.append(h('div', { class: 'card tight small' }, h('div', { class: 'muted' }, 'Câu đã sửa'), h('div', { style: 'font-weight:800;color:var(--green-d)', 'data-tap': TL, lang: TL }, r.corrected)));
       if (r.mistakes?.length) box.append(h('div', { class: 'err-list' }, r.mistakes.map((x) => h('div', { class: 'err-item' }, h('b', { class: 'w' }, x.wrong), ' → ', h('b', { class: 'c' }, x.fix), x.why ? h('div', { class: 'small muted' }, x.why) : null))));
-      if (r.better) box.append(h('div', { class: 'small' }, '✨ Cách nói tự nhiên hơn: ', h('b', { 'data-tap': 'en' }, r.better), ' ', h('button', { class: 'link-btn', onclick: () => speak(r.better) }, '🔊')));
+      if (r.better) box.append(h('div', { class: 'small' }, '✨ Cách nói tự nhiên hơn: ', h('b', { 'data-tap': TL, lang: TL }, r.better), ' ', h('button', { class: 'link-btn', onclick: () => speak(r.better, { lang: TL }) }, '🔊')));
       if (r.degraded) box.append(h('div', { class: 'small muted' }, '(AI bận — điểm tạm tính theo độ giống câu mẫu)'));
       return box;
     }
@@ -133,8 +136,8 @@ export default async function speaking(body, lesson, attempt, H) {
     i++;
     H.setProgress(i, n);
     if (i >= n) {
-      bubble(c.aiRole, c.closing, c.closingVi);
-      if (ttsSupported) speak(c.closing);
+      bubble(c.aiRole, c.closing, c.closingVi, false, c.closingRom);
+      if (ttsSupported) speak(c.closing, { lang: TL });
       panel.replaceChildren(h('div', { class: 'bottom-bar' }, h('button', { class: 'btn block lg', onclick: () => H.finish() }, 'Xem kết quả 🎉')));
     } else turn();
   }

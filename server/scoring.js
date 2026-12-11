@@ -3,16 +3,10 @@
  * Server là nơi duy nhất tính điểm — client chỉ gửi câu trả lời.
  */
 
-export function normWords(s) {
-  return String(s || '')
-    .toLowerCase()
-    .replace(/[’‘`´]/g, "'")
-    .replace(/[-–—]/g, ' ')
-    .replace(/[^a-z0-9'\s]/g, ' ')
-    .split(/\s+/)
-    .map((w) => w.replace(/^'+|'+$/g, ''))
-    .filter(Boolean);
-}
+import { tokenize, langOrDefault } from './languages.js';
+
+/** Tách từ theo ngôn ngữ: en = từ, ko = cụm từ cách nhau bởi khoảng trắng, zh = từng chữ Hán. */
+export const normWords = (s, lang = 'en') => tokenize(s, lang);
 
 export function charLev(a, b) {
   const m = a.length;
@@ -31,9 +25,9 @@ export function charLev(a, b) {
 }
 
 /** Chi phí thay thế từ: 0 nếu đúng, 0.5 nếu chỉ sai 1 ký tự (lỗi gõ), 1 nếu sai hẳn. */
-function subCost(a, b) {
+function subCostMin(a, b, minLen = 4) {
   if (a === b) return 0;
-  if (a.length > 3 && b.length > 3 && charLev(a, b) === 1) return 0.5;
+  if (a.length >= minLen && b.length >= minLen && charLev(a, b) === 1) return 0.5;
   return 1;
 }
 
@@ -42,9 +36,11 @@ function subCost(a, b) {
  * Trả về accuracy (0..1) và danh sách token để hiển thị:
  *   { t:'ok'|'typo'|'wrong'|'extra'|'missing', got, exp }
  */
-export function dictationDiff(expected, answer) {
-  const ref = normWords(expected);
-  const got = normWords(answer);
+export function dictationDiff(expected, answer, lang = 'en') {
+  const ref = normWords(expected, lang);
+  const got = normWords(answer, lang);
+  const minLen = langOrDefault(lang).typoMin;
+  const subCost = (a, b) => subCostMin(a, b, minLen);
   const m = ref.length;
   const n = got.length;
   const d = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
@@ -78,13 +74,14 @@ export function dictationDiff(expected, answer) {
 }
 
 /** Độ phủ khi đọc to: tỉ lệ từ của đoạn văn xuất hiện (theo thứ tự) trong lời nhận dạng được (LCS, cho phép gõ sai 1 ký tự). */
-export function readingCoverage(passage, transcript) {
-  const ref = normWords(passage);
-  const got = normWords(transcript);
+export function readingCoverage(passage, transcript, lang = 'en') {
+  const ref = normWords(passage, lang);
+  const got = normWords(transcript, lang);
+  const minLen = langOrDefault(lang).typoMin;
   const m = ref.length;
   const n = got.length;
   if (!m || !n) return { coverage: 0, matched: new Array(m).fill(false), refLen: m };
-  const eq = (a, b) => a === b || (a.length > 3 && b.length > 3 && charLev(a, b) <= 1);
+  const eq = (a, b) => a === b || (a.length >= minLen && b.length >= minLen && charLev(a, b) <= 1);
   const l = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
@@ -105,9 +102,9 @@ export function readingCoverage(passage, transcript) {
 }
 
 /** F1 theo tập từ (bag of words) giữa hai câu — dùng làm thành phần xác định khi chấm viết/nói. */
-export function tokenF1(a, b) {
-  const A = normWords(a);
-  const B = normWords(b);
+export function tokenF1(a, b, lang = 'en') {
+  const A = normWords(a, lang);
+  const B = normWords(b, lang);
   if (!A.length || !B.length) return 0;
   const cnt = new Map();
   for (const w of B) cnt.set(w, (cnt.get(w) || 0) + 1);

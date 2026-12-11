@@ -1,12 +1,15 @@
 import { h, toast, sfx, add, prefs } from '../ui.js';
 import { speak, speakRepeat, stopSpeak, ttsSupported } from '../speech.js';
 import { audioSettings } from '../settings.js';
-import { firstMissing, maskHint } from './common.js';
+import { firstMissing, maskHint, romLine } from './common.js';
+import { getLang } from '../lang.js';
 
 export default async function listening(body, lesson, attempt, H) {
   const { sentences, title, titleVi, emoji } = lesson.content;
   const n = sentences.length;
   const kids = lesson.level === 'kids';
+  const TL = lesson.lang || 'en'; // ngôn ngữ đang học
+  const LG = getLang(TL);
   const baseRate = kids ? 0.85 : 1;
   // frontier = câu đầu tiên CHƯA xong; i = câu đang xem (có thể quay lại xem các câu đã làm)
   let frontier = firstMissing(attempt.steps, n);
@@ -24,7 +27,7 @@ export default async function listening(body, lesson, attempt, H) {
     let finished = false;
 
     const input = h('textarea', {
-      class: 'input', rows: kids ? 2 : 3, placeholder: 'Gõ lại câu bạn nghe được…', autocomplete: 'off', autocapitalize: 'off',
+      class: 'input', rows: kids ? 2 : 3, placeholder: 'Gõ lại câu bạn nghe được…', autocomplete: 'off', autocapitalize: 'off', lang: TL,
       autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Câu bạn nghe được', style: kids ? 'font-size:1.3rem' : '',
     });
     // Phát lặp lại liên tiếp theo cài đặt (số lần + khoảng nghỉ); bấm lần nữa để dừng
@@ -43,7 +46,7 @@ export default async function listening(body, lesson, attempt, H) {
       if (wasThis) return;
       btn.textContent = '⏹';
       const p = speakRepeat(s.en, {
-        rate,
+        rate, lang: TL,
         onRound: (k, total) => { roundInfo.textContent = total === 0 ? `🔁 Lần ${k} (bấm ⏹ để dừng)` : `🔁 Lần ${k}/${total}`; },
       });
       p.btn = btn;
@@ -55,7 +58,7 @@ export default async function listening(body, lesson, attempt, H) {
     slowBtn.onclick = () => play(0.55, slowBtn);
     const settingsBox = h('details', { class: 'card tight', style: 'margin-top:10px' },
       h('summary', { class: 'small', style: 'cursor:pointer;font-weight:800' }, '⚙ Cài đặt phát: lặp lại, giọng nam/nữ, tốc độ'),
-      h('div', { style: 'margin-top:10px' }, audioSettings({ onChange: () => { if (!player) roundInfo.textContent = idleText(); } })));
+      h('div', { style: 'margin-top:10px' }, audioSettings({ lang: TL, onChange: () => { if (!player) roundInfo.textContent = idleText(); } })));
     const feedback = h('div');
     const hintBox = h('div', { class: 'hint-mask hidden' });
     const checkBtn = h('button', { class: 'btn block lg' }, 'Kiểm tra');
@@ -67,7 +70,7 @@ export default async function listening(body, lesson, attempt, H) {
     hintBtn.onclick = () => {
       if (hints >= 3) return;
       hints++;
-      hintBox.textContent = maskHint(s.en, hints);
+      hintBox.textContent = maskHint(s.en, hints, TL, s.rom);
       hintBox.classList.remove('hidden');
       hintBtn.textContent = hints >= 3 ? '💡 Hết gợi ý' : `💡 Gợi ý (${hints}/3)`;
       if (hints >= 3) hintBtn.disabled = true;
@@ -79,7 +82,7 @@ export default async function listening(body, lesson, attempt, H) {
       if (i >= n) H.finish(); else { body.replaceChildren(); draw(); }
     }
     function back() { stopPlay(); i--; body.replaceChildren(); draw(); }
-    function showDone(expected, vi, good) {
+    function showDone(expected, vi, good, rom) {
       finished = true;
       if (!review) { frontier = Math.max(frontier, i + 1); H.setProgress(frontier, n); }
       input.disabled = true;
@@ -87,9 +90,10 @@ export default async function listening(body, lesson, attempt, H) {
       bottom.replaceChildren(h('button', { class: 'btn block lg', onclick: next, autofocus: true }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục'));
       return h('div', { class: `feedback ${good ? 'good' : 'info'}` },
         h('div', { class: 'ft' }, review ? '📖 Câu bạn đã làm' : good ? (kids ? '🎉 Giỏi quá!' : '✅ Chính xác!') : '📖 Đáp án'),
-        h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800', 'data-tap': 'en' }, expected),
+        h('div', { class: 'fb cjk', style: 'font-size:1.15rem;font-weight:800', 'data-tap': TL, lang: TL }, expected),
+        romLine(rom),
         vi ? h('div', { class: 'vi-text' }, vi) : null,
-        h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(expected, { rate: baseRate }) }, '🔊 Nghe lại')));
+        h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(expected, { rate: baseRate, lang: TL }) }, '🔊 Nghe lại')));
     }
 
     async function check() {
@@ -103,7 +107,7 @@ export default async function listening(body, lesson, attempt, H) {
         feedback.replaceChildren();
         if (r.perfect) {
           sfx.ok();
-          feedback.append(showDone(r.expected, r.vi, true));
+          feedback.append(showDone(r.expected, r.vi, true, r.rom));
         } else {
           sfx.bad();
           const diff = h('div', { class: 'diff' }, r.tokens.map((t) => {
@@ -128,7 +132,7 @@ export default async function listening(body, lesson, attempt, H) {
     // Xem đáp án nhưng chưa "xong": vẫn cho sửa tiếp câu của mình; đáp án tự ẩn khi bắt đầu gõ lại
     let answerShown = false;
     revealBtn.onclick = async () => {
-      if (review) { feedback.replaceChildren(showDone(s.en, s.vi, false)); return; }
+      if (review) { feedback.replaceChildren(showDone(s.en, s.vi, false, s.rom)); return; }
       try {
         const r = await H.step(i, { reveal: true });
         sfx.bad();
@@ -137,10 +141,11 @@ export default async function listening(body, lesson, attempt, H) {
         hintBox.classList.add('hidden'); hintBtn.classList.add('hidden'); revealBtn.classList.add('hidden');
         feedback.replaceChildren(h('div', { class: 'feedback info' },
           h('div', { class: 'ft' }, '📖 Đáp án'),
-          h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800', 'data-tap': 'en' }, r.expected),
+          h('div', { class: 'fb cjk', style: 'font-size:1.15rem;font-weight:800', 'data-tap': TL, lang: TL }, r.expected),
+          romLine(r.rom),
           r.vi ? h('div', { class: 'vi-text' }, r.vi) : null,
           h('div', { class: 'small muted' }, '✏️ Bắt đầu gõ lại để thử sửa câu của bạn — đáp án sẽ được ẩn đi (điểm câu này tối đa 50%).'),
-          h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(r.expected, { rate: baseRate }) }, '🔊 Nghe lại'))));
+          h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(r.expected, { rate: baseRate, lang: TL }) }, '🔊 Nghe lại'))));
         checkBtn.textContent = 'Kiểm tra lại';
         bottom.replaceChildren(checkBtn, h('button', { class: 'btn ghost', onclick: next }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục →'));
       } catch (e) { toast(e.message, 'err'); }
@@ -163,10 +168,10 @@ export default async function listening(body, lesson, attempt, H) {
       h('div', { class: 'listen-box' },
         h('div', { class: 'listen-buttons' }, playBtn, slowBtn),
         roundInfo),
-      hintBox, input, sub, feedback, bottom, settingsBox);
+      hintBox, input, TL === 'en' ? null : h('div', { class: 'small muted', style: 'margin-top:4px' }, `⌨ Bật bàn phím ${LG.name.toLowerCase()} (${TL === 'zh' ? 'gõ pinyin ra chữ Hán' : 'Hangul'}) trên thiết bị để gõ đáp án.`), sub, feedback, bottom, settingsBox);
     if (review) {
       input.value = mine[i] || '';
-      feedback.append(showDone(s.en, s.vi, true));
+      feedback.append(showDone(s.en, s.vi, true, s.rom));
     } else {
       setTimeout(() => { play(baseRate, playBtn); }, 350);
     }

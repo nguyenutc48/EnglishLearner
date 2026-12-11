@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { h, modal, spinner, starsEl, confetti, sfx, pct } from '../ui.js';
 import { stopSpeak } from '../speech.js';
+import { skillName, getLang } from '../lang.js';
 
 const PLAYERS = {
   listening: () => import('../players/listening.js'),
@@ -24,7 +25,7 @@ export default async function lessonView(root, ctx) {
   const waitText = h('div', { class: 'muted' }, WAIT_MSGS[0]);
   const timer = setInterval(() => { waitText.textContent = WAIT_MSGS[++msgI % WAIT_MSGS.length]; }, 4500);
   ctx.onLeave(() => clearInterval(timer));
-  root.append(h('div', { class: 'loading-lesson' }, h('div', { class: 'owl-talk' }, '🦉'), h('h2', null, `${sk.emoji} ${sk.name} · Bài ${idx}`), h('div', { class: 'spinner' }), waitText));
+  root.append(h('div', { class: 'loading-lesson' }, h('div', { class: 'owl-talk' }, '🦉'), h('h2', null, `${sk.emoji} ${skillName(sk, ctx.state.user.lang)} · Bài ${idx}`), h('div', { class: 'spinner' }), waitText));
 
   ctx.show();
 
@@ -55,7 +56,7 @@ export default async function lessonView(root, ctx) {
 
   root.replaceChildren(
     h('div', { class: 'player-top' }, h('button', { class: 'x', onclick: exit, 'aria-label': 'Thoát' }, '✕'), h('div', { class: 'progress-bar' }, bar),
-      h('span', { class: 'chip blue' }, `${sk.emoji} Bài ${idx}`)),
+      h('span', { class: 'chip blue' }, `${getLang(lesson.lang).flag} ${sk.emoji} Bài ${idx}`)),
     body,
   );
 

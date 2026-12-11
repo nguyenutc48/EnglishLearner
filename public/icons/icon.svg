@@ -7,5 +7,5 @@
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#g)"/>
   <text x="256" y="330" font-size="270" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">🦉</text>
-  <text x="256" y="445" font-size="70" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial, sans-serif">ENGLISH</text>
+  <text x="256" y="445" font-size="64" font-weight="800" text-anchor="middle" fill="#fff" font-family="Malgun Gothic, Microsoft YaHei, Noto Sans CJK SC, Arial, sans-serif">A · 가 · 文</text>
 </svg>

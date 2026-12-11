@@ -3,6 +3,7 @@ import { h, clear, toast, spinner } from './ui.js';
 import { stopSpeak } from './speech.js';
 import { initUpdates } from './update.js';
 import { initLookup, closeLookup } from './lookup.js';
+import { initLangs, setCurLang } from './lang.js';
 
 /* ---------------- Trạng thái toàn cục ---------------- */
 export const state = { user: null, cur: null, installEvent: null };
@@ -52,7 +53,7 @@ async function route() {
   closeLookup();
 
   if (!state.cur) {
-    try { state.cur = await api.get('/curriculum'); } catch (e) {
+    try { state.cur = await api.get('/curriculum'); initLangs(state.cur.langs); } catch (e) {
       clear(appEl).append(h('div', { class: 'card center' }, h('h2', null, 'Không kết nối được máy chủ'), h('p', { class: 'muted' }, e.message),
         h('button', { class: 'btn', onclick: () => location.reload() }, 'Thử lại')));
       return;
@@ -61,6 +62,7 @@ async function route() {
   if (state.user === null) {
     try { state.user = (await api.get('/me')).user; } catch { state.user = false; }
   }
+  if (state.user) setCurLang(state.user.lang);
 
   let match = null;
   for (const r of routes) { const m = path.match(r[0]); if (m) { match = { r, params: m.slice(1) }; break; } }
@@ -86,7 +88,7 @@ async function route() {
       state, navigate, params: match.params, query,
       isCurrent: () => token === navToken,
       onLeave: (fn) => leaveFns.push(fn),
-      setUser: (u) => { state.user = u; },
+      setUser: (u) => { state.user = u; if (u) setCurLang(u.lang); },
     };
     await mod.default(root, ctx);
     if (token !== navToken) return;

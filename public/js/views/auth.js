@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
+import { levelLabel } from '../lang.js';
 
 const WHO = {
   kids: 'Bé 4–10 tuổi',
@@ -15,6 +16,7 @@ export default async function auth(root, ctx) {
   let mode = 'login';
   let avatar = cur.avatars[0];
   let level = 'a1';
+  let lang = 'en';
   const box = h('div', { class: 'col' });
 
   function draw() {
@@ -31,10 +33,10 @@ export default async function auth(root, ctx) {
       try {
         const body = mode === 'login'
           ? { username: username.value.trim(), password: password.value }
-          : { username: username.value.trim(), password: password.value, displayName: name.value, avatar, level };
+          : { username: username.value.trim(), password: password.value, displayName: name.value, avatar, level, lang };
         const r = await api.post(mode === 'login' ? '/login' : '/register', body);
         ctx.setUser(r.user);
-        toast(mode === 'login' ? `Chào mừng trở lại, ${r.user.displayName}!` : 'Chào mừng bạn đến với English Learner! 🎉', 'ok');
+        toast(mode === 'login' ? `Chào mừng trở lại, ${r.user.displayName}!` : `Chào mừng bạn đến với ${cur.app?.name || 'LingoOwl'}! 🎉`, 'ok');
         ctx.navigate('/');
       } catch (e) {
         err.textContent = e.message;
@@ -57,11 +59,14 @@ export default async function auth(root, ctx) {
         h('div', { class: 'field' }, h('label', null, 'Tên hiển thị'), name),
         h('div', { class: 'field' }, h('label', null, 'Chọn ảnh đại diện'),
           h('div', { class: 'avatar-grid' }, cur.avatars.map((a) => h('button', { type: 'button', class: a === avatar ? 'on' : '', onclick: () => { avatar = a; draw(); } }, a)))),
+        h('div', { class: 'field' }, h('label', null, 'Ngôn ngữ muốn học trước'),
+          h('div', { class: 'lang-pick' }, cur.langs.map((l) => h('button', { type: 'button', class: `lang-opt ${l.id === lang ? 'on' : ''}`, onclick: () => { lang = l.id; draw(); } },
+            h('span', { class: 'flag' }, l.flag), h('span', { class: 'nm' }, h('b', null, l.short), h('small', null, l.native)))))),
         h('div', { class: 'field' }, h('label', null, 'Trình độ hiện tại của bạn'),
           h('div', { class: 'level-pick' }, cur.levels.map((l) => h('button', { type: 'button', class: `level-opt ${l.id === level ? 'on' : ''}`, onclick: () => { level = l.id; draw(); } },
             h('span', { class: 'em' }, l.emoji),
-            h('span', null, h('b', null, `${l.name} · ${l.cefr}`), h('div', { class: 'small muted' }, WHO[l.id])))))),
-        h('p', { class: 'small muted' }, 'Bài học bắt đầu từ rất dễ ở mọi cấp độ và tăng dần. Bạn có thể đổi cấp bất cứ lúc nào.'),
+            h('span', null, h('b', null, `${l.name} · ${levelLabel(l, lang)}`), h('div', { class: 'small muted' }, WHO[l.id])))))),
+        h('p', { class: 'small muted' }, 'Bài học bắt đầu từ rất dễ ở mọi cấp độ và tăng dần. Bạn có thể học thêm ngôn ngữ khác và đổi cấp bất cứ lúc nào.'),
       );
     }
     box.append(err, submit);
@@ -70,7 +75,7 @@ export default async function auth(root, ctx) {
   draw();
 
   root.append(h('div', { class: 'auth' },
-    h('div', { class: 'hero' }, h('div', { class: 'logo' }, '🦉'), h('h1', null, 'English Learner'),
-      h('p', { class: 'muted' }, 'Luyện Nghe · Nói · Đọc · Viết cùng AI — mỗi ngày một chút, tiến bộ mỗi ngày!')),
+    h('div', { class: 'hero' }, h('div', { class: 'logo' }, '🦉'), h('h1', null, cur.app?.name || 'LingoOwl'),
+      h('p', { class: 'muted' }, cur.app?.tagline || 'Học ngoại ngữ cùng AI: Anh · Hàn · Trung'), h('p', { class: 'small muted' }, 'Luyện Nghe · Nói · Đọc · Viết — mỗi ngày một chút, tiến bộ mỗi ngày!')),
     h('div', { class: 'card' }, box)));
 }

@@ -8,6 +8,7 @@ import { health } from './ollama.js';
 import { warmUp } from './lessons.js';
 import { db } from './db.js';
 import { build, renderIndex, renderSw, renderJs } from './build.js';
+import { APP_NAME } from './brand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -64,13 +65,13 @@ app.use((err, _req, res, _next) => {
 });
 
 const server = app.listen(config.port, '0.0.0.0', async () => {
-  console.log(`English Learner v${build.version} (build ${build.id}) chạy tại http://localhost:${config.port}  (model: ${config.ollamaModel}, ollama: ${config.ollamaUrl})`);
+  console.log(`${APP_NAME} v${build.version} (build ${build.id}) chạy tại http://localhost:${config.port}  (model: ${config.ollamaModel}, ollama: ${config.ollamaUrl})`);
   const h = await health();
   if (!h.ok) console.warn(`⚠ Chưa kết nối được Ollama: ${h.error}`);
   else if (!h.modelInstalled) console.warn(`⚠ Model "${config.ollamaModel}" chưa có trong Ollama. Có: ${h.models.join(', ')}`);
   // Làm nóng: sinh sẵn bài đầu của các cấp độ người dùng đang dùng nhiều nhất
-  const rows = db.prepare('SELECT level, COUNT(*) AS n FROM users GROUP BY level ORDER BY n DESC').all();
-  warmUp(rows.length ? rows.map((r) => r.level) : ['kids', 'a1']);
+  const rows = db.prepare('SELECT lang, level, COUNT(*) AS n FROM users GROUP BY lang, level ORDER BY n DESC').all();
+  warmUp(rows.length ? rows.map((r) => [r.lang, r.level]) : [['en', 'kids'], ['en', 'a1']]);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
