@@ -36,7 +36,7 @@ export default async function writing(body, lesson, attempt, H) {
     function drawMine() {
       const parts = mine.slice(0, i).filter(Boolean);
       mineBox.classList.toggle('hidden', !parts.length);
-      mineBox.replaceChildren(h('div', { class: 'muted' }, '✍️ Bản dịch của bạn đến giờ'), h('div', null, parts.join(' ')));
+      mineBox.replaceChildren(h('div', { class: 'muted' }, '✍️ Bản dịch của bạn đến giờ'), h('div', { 'data-tap': 'en' }, parts.join(' ')));
     }
     drawMine();
 
@@ -57,7 +57,7 @@ export default async function writing(body, lesson, attempt, H) {
       nodes.push(box);
       if (final) {
         nodes.push(h('div', { class: 'card tight small', style: 'margin-top:10px' }, h('div', { class: 'muted' }, 'Câu mẫu (tham khảo)'),
-          h('div', { style: 'font-weight:800' }, r.reference), r.alt ? h('div', { class: 'muted' }, `hoặc: ${r.alt}`) : null));
+          h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
       }
       return nodes;
     }
@@ -97,7 +97,7 @@ export default async function writing(body, lesson, attempt, H) {
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { reveal: true });
-        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800' }, r.reference), r.alt ? h('div', { class: 'muted' }, `hoặc: ${r.alt}`) : null));
+        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.reference), r.alt ? h('div', { class: 'muted', 'data-tap': 'en' }, `hoặc: ${r.alt}`) : null));
         mine[i] = r.reference;
         bottom.replaceChildren(h('button', { class: 'btn block', onclick: next }, i + 1 >= n ? 'Hoàn thành' : 'Câu tiếp theo →'));
         skipBtn.classList.add('hidden'); input.disabled = true;

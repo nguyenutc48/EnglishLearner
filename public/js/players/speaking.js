@@ -26,7 +26,7 @@ export default async function speaking(body, lesson, attempt, H) {
     const el = h('div', { class: `msg ${me ? 'me' : ''}` },
       h('div', { class: 'avatar sm' }, me ? H.ctx.state.user.avatar : aiAvatar),
       h('div', null, h('div', { class: 'who' }, me ? 'Bạn' : who),
-        h('div', { class: 'bub' }, h('div', null, text), vi ? h('div', { class: 'vi hidden' }, vi) : null)));
+        h('div', { class: 'bub' }, h('div', { 'data-tap': 'en' }, text), vi ? h('div', { class: 'vi hidden' }, vi) : null)));
     if (!me) {
       const row = h('div', { class: 'row', style: 'margin-top:4px' },
         h('button', { class: 'btn sm ghost', onclick: () => speak(text, { rate: kids ? 0.85 : 1 }) }, '🔊'),
@@ -48,7 +48,7 @@ export default async function speaking(body, lesson, attempt, H) {
     const interim = h('div', { class: 'interim' });
     const input = h('textarea', { class: 'input', rows: 2, placeholder: 'Gõ câu trả lời của bạn hoặc bấm 🎤 để nói…', autocapitalize: 'sentences', spellcheck: 'false', autocorrect: 'off', 'aria-label': 'Câu trả lời' });
     const starters = h('div', { class: 'starters hidden' }, (t.starters || []).map((s) => h('button', { type: 'button', onclick: () => { input.value = `${s.replace(/\.\.\.$/, '').trim()} `; input.focus(); } }, s)));
-    const hintBox = h('div', { class: 'info-box small hidden' }, '💡 Câu mẫu: ', h('b', null, t.sample));
+    const hintBox = h('div', { class: 'info-box small hidden' }, '💡 Câu mẫu: ', h('b', { 'data-tap': 'en' }, t.sample));
     const hintBtn = h('button', { class: 'btn sm ghost', title: 'Trừ 10% điểm lượt này' }, '💡 Gợi ý');
     const micBtn = sttSupported ? h('button', { class: 'icon-btn rec', 'aria-label': 'Nói', title: 'Bấm để nói, bấm lần nữa để dừng' }, '🎤') : null;
     const sendBtn = h('button', { class: 'btn' }, 'Gửi');
@@ -99,7 +99,7 @@ export default async function speaking(body, lesson, attempt, H) {
     skipBtn.onclick = async () => {
       try {
         const r = await H.step(i, { skip: true });
-        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800' }, r.sample)));
+        out.replaceChildren(h('div', { class: 'feedback info' }, h('div', { class: 'ft' }, '📖 Câu mẫu'), h('div', { style: 'font-weight:800', 'data-tap': 'en' }, r.sample)));
         panel.replaceChildren(out, h('div', { class: 'bottom-bar' }, h('button', { class: 'btn', onclick: nextTurn }, 'Tiếp tục →')));
       } catch (e) { toast(e.message, 'err'); }
     };
@@ -110,9 +110,9 @@ export default async function speaking(body, lesson, attempt, H) {
         h('div', { class: 'ft row' }, r.score >= 0.8 ? '🌟 Tuyệt vời!' : r.score >= 0.5 ? '👍 Khá tốt' : '💪 Thử lại nhé', h('span', { class: 'spacer' }), scoreChip(r.score)));
       if (r.feedbackVi) box.append(h('div', { class: 'fb' }, r.feedbackVi));
       if (r.corrected && r.corrected.trim().toLowerCase() !== r.original.trim().toLowerCase())
-        box.append(h('div', { class: 'card tight small' }, h('div', { class: 'muted' }, 'Câu đã sửa'), h('div', { style: 'font-weight:800;color:var(--green-d)' }, r.corrected)));
+        box.append(h('div', { class: 'card tight small' }, h('div', { class: 'muted' }, 'Câu đã sửa'), h('div', { style: 'font-weight:800;color:var(--green-d)', 'data-tap': 'en' }, r.corrected)));
       if (r.mistakes?.length) box.append(h('div', { class: 'err-list' }, r.mistakes.map((x) => h('div', { class: 'err-item' }, h('b', { class: 'w' }, x.wrong), ' → ', h('b', { class: 'c' }, x.fix), x.why ? h('div', { class: 'small muted' }, x.why) : null))));
-      if (r.better) box.append(h('div', { class: 'small' }, '✨ Cách nói tự nhiên hơn: ', h('b', null, r.better), ' ', h('button', { class: 'link-btn', onclick: () => speak(r.better) }, '🔊')));
+      if (r.better) box.append(h('div', { class: 'small' }, '✨ Cách nói tự nhiên hơn: ', h('b', { 'data-tap': 'en' }, r.better), ' ', h('button', { class: 'link-btn', onclick: () => speak(r.better) }, '🔊')));
       if (r.degraded) box.append(h('div', { class: 'small muted' }, '(AI bận — điểm tạm tính theo độ giống câu mẫu)'));
       return box;
     }

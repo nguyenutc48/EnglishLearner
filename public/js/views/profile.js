@@ -1,6 +1,8 @@
 import { api } from '../api.js';
 import { h, toast, prefs, savePrefs, modal } from '../ui.js';
-import { englishVoices, speak, ttsSupported, sttSupported, recorderSupported } from '../speech.js';
+import { sttSupported, recorderSupported } from '../speech.js';
+import { audioSettings } from '../settings.js';
+import { checkForUpdate } from '../update.js';
 
 export default async function profile(root, ctx) {
   const d = await api.get('/stats');
@@ -21,11 +23,10 @@ export default async function profile(root, ctx) {
   drawAv();
   const level = h('select', { class: 'input' }, cur.levels.map((l) => h('option', { value: l.id, selected: l.id === u.level }, `${l.emoji} ${l.name} (${l.cefr})`)));
 
-  const voices = englishVoices();
-  const voiceSel = h('select', { class: 'input', onchange: (e) => { prefs.voice = e.target.value; savePrefs(); } },
-    h('option', { value: '' }, 'Tự chọn giọng tốt nhất'), voices.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === prefs.voice }, `${v.name} (${v.lang})`)));
-  const rate = h('input', { type: 'range', min: 0.6, max: 1.3, step: 0.05, value: prefs.rate, oninput: (e) => { prefs.rate = Number(e.target.value); savePrefs(); } });
   const sound = h('input', { type: 'checkbox', checked: prefs.sound, onchange: (e) => { prefs.sound = e.target.checked; savePrefs(); } });
+  const tap = h('input', { type: 'checkbox', checked: prefs.tap, onchange: (e) => { prefs.tap = e.target.checked; savePrefs(); } });
+  const ver = h('div', { class: 'small muted' }, 'Phiên bản: đang tải…');
+  fetch('/version.json', { cache: 'no-store' }).then((r) => r.json()).then((v) => { ver.textContent = `Phiên bản ${v.version} · build ${v.build}${v.build === window.APP_BUILD ? '' : ' (có bản mới!)'}`; }).catch(() => { ver.textContent = `Build ${window.APP_BUILD || '?'}`; });
 
   root.append(
     h('div', { class: 'topbar' }, h('div', { class: 'title' }, '👤 Hồ sơ')),
@@ -58,14 +59,15 @@ export default async function profile(root, ctx) {
       } }, 'Lưu thay đổi')),
     h('div', { style: 'height:12px' }),
     h('div', { class: 'card col' },
-      h('h3', null, '🔊 Âm thanh & giọng đọc'),
-      ttsSupported ? null : h('div', { class: 'warn-box' }, 'Trình duyệt này không hỗ trợ đọc văn bản (TTS).'),
-      h('div', { class: 'field' }, h('label', null, 'Giọng đọc tiếng Anh'), voiceSel),
-      h('div', { class: 'field' }, h('label', null, `Tốc độ đọc: ×${prefs.rate}`), rate),
+      h('h3', null, '🔊 Giọng đọc & âm thanh'),
+      audioSettings(),
       h('label', { class: 'row' }, sound, 'Âm thanh hiệu ứng'),
-      h('button', { class: 'btn ghost', onclick: () => speak('Hello! Welcome to English Learner. Let us practise together.') }, '▶ Nghe thử'),
+      h('label', { class: 'row' }, tap, 'Chạm vào từ tiếng Anh để tra nghĩa'),
       h('div', { class: 'small muted' },
         `Ghi âm: ${recorderSupported ? '✅' : '❌'} · Nhận dạng giọng nói: ${sttSupported ? '✅' : '❌ (dùng Chrome/Edge để chấm bài Đọc & Nói bằng giọng)'} · Micro cần mở qua localhost hoặc HTTPS.`)),
+    h('div', { class: 'card col', style: 'margin-top:12px' },
+      h('h3', null, '🔄 Cập nhật'), ver,
+      h('button', { class: 'btn ghost', onclick: async () => { const r = await checkForUpdate({ silent: false }); if (r.updated) toast('Có bản mới, đang cập nhật…', 'ok'); } }, 'Kiểm tra cập nhật')),
     h('div', { style: 'height:12px' }),
     h('div', { class: 'col' },
       h('button', { class: 'btn ghost', onclick: () => modal('Về ứng dụng', h('div', { class: 'small col' },

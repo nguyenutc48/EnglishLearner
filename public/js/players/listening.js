@@ -1,5 +1,6 @@
-import { h, toast, sfx, add } from '../ui.js';
-import { speak, stopSpeak, ttsSupported } from '../speech.js';
+import { h, toast, sfx, add, prefs } from '../ui.js';
+import { speak, speakRepeat, stopSpeak, ttsSupported } from '../speech.js';
+import { audioSettings } from '../settings.js';
 import { firstMissing, maskHint } from './common.js';
 
 export default async function listening(body, lesson, attempt, H) {
@@ -21,7 +22,35 @@ export default async function listening(body, lesson, attempt, H) {
       class: 'input', rows: kids ? 2 : 3, placeholder: 'Gõ lại câu bạn nghe được…', autocomplete: 'off', autocapitalize: 'off',
       autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Câu bạn nghe được', style: kids ? 'font-size:1.3rem' : '',
     });
-    const play = (rate) => { if (!ttsSupported) return toast('Trình duyệt không hỗ trợ đọc giọng nói', 'err'); speak(s.en, { rate }); input.focus(); };
+    // Phát lặp lại liên tiếp theo cài đặt (số lần + khoảng nghỉ); bấm lần nữa để dừng
+    const roundInfo = h('div', { class: 'small muted' });
+    const playBtn = h('button', { class: 'icon-btn big', 'aria-label': 'Nghe câu' }, '🔊');
+    const slowBtn = h('button', { class: 'icon-btn slow', 'aria-label': 'Nghe chậm', title: 'Nghe chậm' }, '🐢');
+    const idleText = () => (prefs.repeat === 1 ? 'Nghe bao nhiêu lần tuỳ thích — không bị trừ điểm' : `Mỗi lần bấm sẽ phát ${prefs.repeat === 0 ? 'lặp mãi' : `${prefs.repeat} lần liên tiếp`}, nghỉ ${prefs.gap}s`);
+    roundInfo.textContent = idleText();
+    let player = null;
+    const stopPlay = () => { player?.stop(); player = null; playBtn.textContent = '🔊'; slowBtn.textContent = '🐢'; roundInfo.textContent = idleText(); };
+    H.ctx.onLeave(stopPlay);
+    const play = (rate, btn) => {
+      if (!ttsSupported) return toast('Trình duyệt không hỗ trợ đọc giọng nói', 'err');
+      const wasThis = player && player.btn === btn;
+      stopPlay();
+      if (wasThis) return;
+      btn.textContent = '⏹';
+      const p = speakRepeat(s.en, {
+        rate,
+        onRound: (k, total) => { roundInfo.textContent = total === 0 ? `🔁 Lần ${k} (bấm ⏹ để dừng)` : `🔁 Lần ${k}/${total}`; },
+      });
+      p.btn = btn;
+      player = p;
+      p.done.then(() => { if (player === p) stopPlay(); });
+      input.focus();
+    };
+    playBtn.onclick = () => play(baseRate, playBtn);
+    slowBtn.onclick = () => play(0.55, slowBtn);
+    const settingsBox = h('details', { class: 'card tight', style: 'margin-top:10px' },
+      h('summary', { class: 'small', style: 'cursor:pointer;font-weight:800' }, '⚙ Cài đặt phát: lặp lại, giọng nam/nữ, tốc độ'),
+      h('div', { style: 'margin-top:10px' }, audioSettings({ onChange: () => { if (!player) roundInfo.textContent = idleText(); } })));
     const feedback = h('div');
     const hintBox = h('div', { class: 'hint-mask hidden' });
     const checkBtn = h('button', { class: 'btn block lg' }, 'Kiểm tra');
@@ -40,7 +69,7 @@ export default async function listening(body, lesson, attempt, H) {
     };
 
     function next() {
-      stopSpeak();
+      stopPlay();
       i++;
       H.setProgress(i, n);
       if (i >= n) H.finish(); else { body.replaceChildren(); draw(); }
@@ -52,14 +81,13 @@ export default async function listening(body, lesson, attempt, H) {
       bottom.replaceChildren(h('button', { class: 'btn block lg', onclick: next, autofocus: true }, i + 1 >= n ? 'Hoàn thành' : 'Tiếp tục'));
       return h('div', { class: `feedback ${good ? 'good' : 'info'}` },
         h('div', { class: 'ft' }, good ? (kids ? '🎉 Giỏi quá!' : '✅ Chính xác!') : '📖 Đáp án'),
-        h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800' }, expected),
+        h('div', { class: 'fb', style: 'font-size:1.15rem;font-weight:800', 'data-tap': 'en' }, expected),
         vi ? h('div', { class: 'vi-text' }, vi) : null,
         h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => speak(expected, { rate: baseRate }) }, '🔊 Nghe lại')));
     }
 
     async function check() {
       if (busy || finished) return;
-      if (finished) return next();
       const answer = input.value.trim();
       if (!answer) { input.classList.add('shake'); setTimeout(() => input.classList.remove('shake'), 400); return; }
       busy = true; checkBtn.disabled = true;
@@ -106,12 +134,10 @@ export default async function listening(body, lesson, attempt, H) {
       h('div', { class: 'sentence-no' }, `Câu ${i + 1} / ${n}`),
       h('h2', { style: 'margin:4px 0 6px' }, kids ? '👂 Nghe và gõ lại' : 'Nghe và gõ lại câu bạn nghe được'),
       h('div', { class: 'listen-box' },
-        h('div', { class: 'listen-buttons' },
-          h('button', { class: `icon-btn big`, onclick: () => play(baseRate), 'aria-label': 'Nghe câu' }, '🔊'),
-          h('button', { class: 'icon-btn slow', onclick: () => play(0.55), 'aria-label': 'Nghe chậm', title: 'Nghe chậm' }, '🐢')),
-        h('div', { class: 'small muted' }, 'Nghe bao nhiêu lần tuỳ thích — không bị trừ điểm')),
-      hintBox, input, sub, feedback, bottom);
-    setTimeout(() => { play(baseRate); }, 350);
+        h('div', { class: 'listen-buttons' }, playBtn, slowBtn),
+        roundInfo),
+      hintBox, input, sub, feedback, bottom, settingsBox);
+    setTimeout(() => { play(baseRate, playBtn); }, 350);
   }
   draw();
 }

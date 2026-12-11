@@ -1,6 +1,8 @@
 import { api } from './api.js';
 import { h, clear, toast, spinner } from './ui.js';
 import { stopSpeak } from './speech.js';
+import { initUpdates } from './update.js';
+import { initLookup, closeLookup } from './lookup.js';
 
 /* ---------------- Trạng thái toàn cục ---------------- */
 export const state = { user: null, cur: null, installEvent: null };
@@ -14,6 +16,7 @@ const routes = [
   [/^\/path\/(\w+)\/(\w+)$/, () => import('./views/path.js'), { tabs: true, name: 'home' }],
   [/^\/lesson\/(\w+)\/(\w+)\/(\d+)$/, () => import('./views/lesson.js'), { tabs: false, lesson: true }],
   [/^\/leaderboard$/, () => import('./views/board.js'), { tabs: true, name: 'board' }],
+  [/^\/dict$/, () => import('./views/dict.js'), { tabs: true, name: 'dict' }],
   [/^\/profile$/, () => import('./views/profile.js'), { tabs: true, name: 'profile' }],
   [/^\/go\/(\w+)$/, () => import('./views/go.js'), { tabs: true, name: 'home' }],
 ];
@@ -30,6 +33,7 @@ function renderTabs(active) {
   clear(tabbar);
   const items = [
     ['home', '#/', '🏠', 'Học'],
+    ['dict', '#/dict', '📚', 'Từ điển'],
     ['board', '#/leaderboard', '🏆', 'Xếp hạng'],
     ['profile', '#/profile', '👤', 'Hồ sơ'],
   ];
@@ -43,7 +47,9 @@ async function route() {
   for (const f of leaveFns.splice(0)) { try { f(); } catch { /* */ } }
   stopSpeak();
   document.getElementById('modal-root').replaceChildren();
-  const path = location.hash.replace(/^#/, '') || '/';
+  const [path, qs = ''] = (location.hash.replace(/^#/, '') || '/').split('?');
+  const query = new URLSearchParams(qs);
+  closeLookup();
 
   if (!state.cur) {
     try { state.cur = await api.get('/curriculum'); } catch (e) {
@@ -77,7 +83,7 @@ async function route() {
     const root = h('div');
     const ctx = {
       show: () => { if (token === navToken) clear(appEl).append(root); },
-      state, navigate, params: match.params,
+      state, navigate, params: match.params, query,
       isCurrent: () => token === navToken,
       onLeave: (fn) => leaveFns.push(fn),
       setUser: (u) => { state.user = u; },
@@ -108,8 +114,6 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 window.addEventListener('appinstalled', () => { state.installEvent = null; toast('Đã cài đặt ứng dụng 🎉', 'ok'); });
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('SW lỗi', e));
-}
-
+initUpdates();
+initLookup();
 route();

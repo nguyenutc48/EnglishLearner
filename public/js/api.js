@@ -17,6 +17,8 @@ async function call(method, url, body, { timeout = 330000 } = {}) {
       body: body ? JSON.stringify(body) : undefined,
       signal: ctrl.signal,
     });
+    const build = res.headers.get('X-App-Build');
+    if (build && window.APP_BUILD && build !== window.APP_BUILD) window.dispatchEvent(new CustomEvent('newbuild', { detail: build }));
     let data = null;
     try { data = await res.json(); } catch { /* không phải JSON */ }
     if (!res.ok) {
@@ -37,4 +39,5 @@ export const api = {
   get: (u, o) => call('GET', u, null, o),
   post: (u, b, o) => call('POST', u, b || {}, o),
   patch: (u, b, o) => call('PATCH', u, b || {}, o),
+  del: (u, b, o) => call('DELETE', u, b || {}, o),
 };

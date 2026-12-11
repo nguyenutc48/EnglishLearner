@@ -16,8 +16,12 @@ import {
   addXp, BADGES, checkBadges, effectiveStreak, leaderboard, streakBonusRate, touchStreak, userStats, xpToday,
 } from './gamification.js';
 import { HttpError, clamp, dayKey, round2 } from './util.js';
+import { build } from './build.js';
+import { lookup, normalizeQuery, detectDir } from './dict.js';
 
 export const api = express.Router();
+// Mọi phản hồi API kèm mã build: client so sánh để biết server đã được nâng cấp và tự cập nhật.
+api.use((_req, res, next) => { res.setHeader('X-App-Build', build.id); next(); });
 api.use(express.json({ limit: '200kb' }));
 api.use(authMiddleware);
 
@@ -38,7 +42,7 @@ function publicUser(u) {
 /* ------------------------------- Hệ thống ------------------------------- */
 api.get('/health', wrap(async (_req, res) => {
   const o = await ollamaHealth();
-  res.json({ ok: true, ollama: o, queue: queueStats(), tz: config.tz });
+  res.json({ ok: true, ollama: o, queue: queueStats(), tz: config.tz, build: build.id, version: build.version });
 }));
 
 api.get('/curriculum', (_req, res) => {
@@ -342,6 +346,31 @@ api.post('/attempts/:id/finish', requireAuth, wrap(async (req, res) => {
     steps: weights.map((w, i) => ({ weight: w, score: stepFinal(steps[i]) })),
   });
 }));
+
+/* ------------------------------- Từ điển Việt <-> Anh ------------------------------- */
+api.get('/dict', requireAuth, wrap(async (req, res) => {
+  const data = await lookup(req.query.q, req.query.dir);
+  const saved = !!db.prepare('SELECT 1 FROM saved_words WHERE user_id=? AND dir=? AND q=?').get(req.user.id, data.dir, data.query);
+  res.json({ ...data, saved });
+}));
+
+api.get('/words', requireAuth, (req, res) => {
+  const rows = db.prepare('SELECT dir, q, data, ts FROM saved_words WHERE user_id=? ORDER BY ts DESC LIMIT 500').all(req.user.id);
+  res.json({ words: rows.map((r) => ({ ...JSON.parse(r.data), saved: true, savedAt: r.ts })) });
+});
+
+api.post('/words', requireAuth, wrap(async (req, res) => {
+  const data = await lookup(req.body?.q, req.body?.dir);
+  db.prepare('INSERT OR REPLACE INTO saved_words (user_id, dir, q, data, ts) VALUES (?,?,?,?,?)').run(req.user.id, data.dir, data.query, JSON.stringify(data), Date.now());
+  res.json({ ok: true, ...data, saved: true });
+}));
+
+api.delete('/words', requireAuth, (req, res) => {
+  const q = normalizeQuery(req.body?.q ?? req.query.q);
+  const dir = req.body?.dir || req.query.dir || detectDir(q);
+  db.prepare('DELETE FROM saved_words WHERE user_id=? AND dir=? AND (q=? OR q=?)').run(req.user.id, dir, q, q.toLowerCase());
+  res.json({ ok: true });
+});
 
 /* ------------------------------- Xếp hạng & hồ sơ ------------------------------- */
 api.get('/leaderboard', requireAuth, (req, res) => {

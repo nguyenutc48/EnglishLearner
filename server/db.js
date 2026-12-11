@@ -96,6 +96,21 @@ CREATE TABLE IF NOT EXISTS badges (
   PRIMARY KEY (user_id, code)
 );
 
+-- Từ điển AI: cache theo (model, hướng, từ) và sổ từ cá nhân
+CREATE TABLE IF NOT EXISTS dict_cache (
+  key TEXT PRIMARY KEY,
+  result TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS saved_words (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dir TEXT NOT NULL,
+  q TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (user_id, dir, q)
+);
+
 -- Kết quả chấm bằng AI được cache theo (bài, câu, nội dung trả lời) => cùng câu trả lời luôn ra cùng điểm.
 CREATE TABLE IF NOT EXISTS eval_cache (
   key TEXT PRIMARY KEY,

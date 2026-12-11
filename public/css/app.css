@@ -329,3 +329,40 @@ audio { width: 100%; }
 .shake { animation: shake .35s; }
 @keyframes shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- từ điển / tra nhanh ---------- */
+[data-tap] { cursor: help; }
+[data-tap] :not(button) { -webkit-touch-callout: default; }
+.icon-btn.sm { width: 38px; height: 38px; font-size: 1.05rem; box-shadow: 0 3px 0 var(--blue-d); flex: none; }
+.star-btn { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--line); background: var(--card); color: var(--ink2); font-size: 1.3rem; cursor: pointer; flex: none; line-height: 1; }
+.star-btn.on { color: #fff; background: var(--yellow); border-color: var(--yellow); }
+.sheet-bg { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  background: var(--card); width: min(100%, 640px); max-height: 82vh; overflow: auto; border-radius: 24px 24px 0 0; padding: 8px 16px calc(18px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 12px; animation: sheetUp .22s ease; box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+}
+@keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-handle { width: 44px; height: 5px; border-radius: 9px; background: var(--line); margin: 4px auto 0; flex: none; }
+.sheet-title { font-weight: 800; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry { gap: 10px; }
+.entry-head { font-size: 1.7rem; font-weight: 800; line-height: 1.15; }
+.entry-tr { font-size: 1.25rem; font-weight: 800; color: var(--green-d); }
+.entry-q { font-size: 1.1rem; font-weight: 700; }
+.sense { background: var(--soft); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.example { border-left: 4px solid var(--blue); padding-left: 10px; }
+.sel-btn {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tab-h) + 16px + env(safe-area-inset-bottom)); z-index: 75;
+  background: var(--blue); color: #fff; border: 0; border-radius: 999px; padding: 11px 20px; font-weight: 800; box-shadow: 0 6px 20px rgba(0,0,0,.35), 0 3px 0 var(--blue-d);
+  max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; animation: slideUp .2s ease;
+}
+.pill-tabs.seg button { font-size: .85rem; }
+.audio-settings details > summary { cursor: pointer; color: var(--blue-d); font-weight: 800; padding: 4px 0; }
+.audio-settings input[type=range] { width: 100%; }
+.listen-box .small { text-align: center; }
+
+/* ---------- banner cập nhật ---------- */
+.update-bar {
+  position: fixed; left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); z-index: 90; margin: 0 auto; max-width: 520px; display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  background: var(--purple); color: #fff; border-radius: 16px; padding: 10px 14px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.3); animation: slideDown .3s ease;
+}
+.update-bar .btn { background: #fff; color: var(--purple-d); box-shadow: 0 3px 0 rgba(0,0,0,.2); white-space: nowrap; }

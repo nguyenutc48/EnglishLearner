@@ -79,7 +79,17 @@ export const sfx = {
 
 /* -------- tuỳ chọn cục bộ -------- */
 const KEY = 'el_prefs_v1';
-export const prefs = Object.assign({ sound: true, voice: '', rate: 1, theme: '' }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+export const prefs = Object.assign(
+  {
+    sound: true, voice: '', rate: 1, theme: '',
+    gender: '',      // '' = tự động | 'female' | 'male'
+    accent: '',      // '' = tự động | 'us' | 'uk'
+    repeat: 1,       // số lần phát liên tiếp khi nghe chép (0 = lặp mãi)
+    gap: 1.5,        // giây nghỉ giữa các lần phát
+    tap: true,       // chạm vào từ tiếng Anh để tra nghĩa
+  },
+  JSON.parse(localStorage.getItem(KEY) || '{}'),
+);
 export const savePrefs = () => localStorage.setItem(KEY, JSON.stringify(prefs));
 
 /* -------- pháo giấy -------- */

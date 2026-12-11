@@ -15,6 +15,11 @@
 * **Bài học vô hạn** ở mỗi kỹ năng × cấp độ; **dễ → khó** liên tục: bài 1 rất nhẹ, độ dài và độ phức tạp tăng dần (ổn định sau ~25 bài); cứ 5 bài có 1 bài 🏆 *thử thách* (+50% XP).
 * **Gamification**: XP, mục tiêu hằng ngày, 🔥 streak (+ băng bảo vệ 🧊), 14 huy hiệu, 5 hạng (Đồng → Kim cương), pháo giấy 🎉.
 * **PWA**: cài lên điện thoại/máy tính, mở nhanh nhờ service worker, giao diện sáng/tối tự động.
+* 📚 **Từ điển song ngữ Anh ⇄ Việt** (tab *Từ điển*): tự nhận hướng dịch, tra từ (phiên âm, loại từ, nghĩa, ví dụ có 🔊) hoặc dịch cả câu/đoạn; kết quả được cache; ⭐ lưu vào **Sổ từ** cá nhân.
+* 🔎 **Tra nhanh ngay trong bài**: chạm vào một từ tiếng Anh bất kỳ (bài đọc, hội thoại, đáp án…) để hiện bảng nghĩa; bôi đen một đoạn (Anh hoặc Việt) rồi bấm **Dịch**. Tắt/bật ở Hồ sơ → *Chạm vào từ để tra nghĩa*.
+* 🔁 **Nghe chép phát lặp**: chọn phát 1–10 lần liên tiếp hoặc lặp vô hạn, chỉnh khoảng nghỉ và tốc độ ngay trong bài (⚙ *Cài đặt phát*) hoặc ở Hồ sơ.
+* 👩👨 **Chọn giọng nam/nữ**, giọng Mỹ/Anh hoặc một giọng cụ thể. Trình duyệt không cung cấp giới tính nên app đoán theo tên giọng; nếu máy không có giọng nam/nữ phù hợp, app mô phỏng bằng cách đổi cao độ.
+* 🔄 **Tự cập nhật**: build lại server là mọi thiết bị tự nhận bản mới (xem bên dưới).
 
 ## Chạy bằng Docker
 
@@ -45,6 +50,22 @@ Cấu hình qua biến môi trường (xem [`.env.example`](.env.example), tạo
 Dữ liệu (SQLite) nằm trong volume Docker `english_data` (`/data`). Trên Linux hãy cho Ollama lắng nghe ngoài loopback (`OLLAMA_HOST=0.0.0.0`) để container truy cập được.
 
 > **Micro & giọng nói**: trình duyệt chỉ cho dùng micro ở `localhost` hoặc **HTTPS**. Nhận dạng giọng nói (bài Đọc & Nói) dùng dịch vụ có sẵn của **Chrome/Edge**; trình duyệt khác vẫn học được (gõ câu trả lời / tự đánh giá khi đọc). Muốn học từ điện thoại trong mạng LAN cần đặt sau HTTPS (ví dụ Caddy, Cloudflare Tunnel, Tailscale serve).
+
+## Cập nhật phiên bản (client luôn nhận bản mới)
+
+Sau khi sửa code chỉ cần:
+
+```powershell
+docker compose up -d --build
+```
+
+Server tính **mã build** (hash toàn bộ thư mục `public/`) và nhúng vào `index.html`, `/sw.js` (sinh động, `no-store`) và header `X-App-Build` của mọi API. Client phát hiện bản mới qua: lúc mở app, khi quay lại tab, mỗi 15 phút, hoặc ngay khi gọi API. Khi có bản mới:
+
+* App cũ (kể cả đang kẹt service worker/cache của bản trước) tự xoá cache cũ và tải lại đúng 1 lần.
+* Đang làm bài thì chỉ hiện banner "Có phiên bản mới"; thoát bài (hoặc bấm *Cập nhật ngay*) mới tải lại, không mất tiến độ.
+* Hồ sơ → *Cập nhật* hiển thị phiên bản hiện tại và có nút **Kiểm tra cập nhật**.
+
+> iPhone/iPad: ứng dụng đã thêm vào Màn hình chính cũng tự cập nhật theo cách trên (mở lại app một lần là nhận bản mới).
 
 ## Xếp hạng công bằng như thế nào?
 

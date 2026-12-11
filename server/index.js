@@ -7,6 +7,7 @@ import { api } from './routes.js';
 import { health } from './ollama.js';
 import { warmUp } from './lessons.js';
 import { db } from './db.js';
+import { build, renderIndex, renderSw } from './build.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -24,16 +25,30 @@ app.use((req, res, next) => {
 app.use('/api', api, (req, res) => res.status(404).json({ error: 'Không tìm thấy API' }));
 
 const pub = path.join(__dirname, '..', 'public');
+const NO_STORE = 'no-store, max-age=0';
+
+// Service worker được sinh động: nhúng mã build + danh sách file cần cache => đổi code là SW đổi byte => trình duyệt tự cập nhật
+app.get('/sw.js', (_req, res) => {
+  res.type('application/javascript').setHeader('Cache-Control', NO_STORE).setHeader('Service-Worker-Allowed', '/').send(renderSw());
+});
+// Client hỏi định kỳ để biết server đã nâng cấp chưa
+app.get('/version.json', (_req, res) => {
+  res.setHeader('Cache-Control', NO_STORE).json({ build: build.id, version: build.version });
+});
+const sendIndex = (_req, res) => res.type('html').setHeader('Cache-Control', NO_STORE).send(renderIndex());
+app.get(['/', '/index.html'], sendIndex);
+
 app.use(
   express.static(pub, {
-    extensions: ['html'],
+    index: false,
     setHeaders(res, file) {
-      // Service worker & manifest luôn kiểm tra lại, để cập nhật PWA nhanh
-      if (file.endsWith('sw.js') || file.endsWith('manifest.webmanifest')) res.setHeader('Cache-Control', 'no-cache');
+      // Code/giao diện luôn được kiểm tra lại với server (ETag, rất nhẹ) để không bao giờ kẹt phiên bản cũ
+      if (/\.(js|css|html|webmanifest|json)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+      else res.setHeader('Cache-Control', 'public, max-age=86400');
     },
   }),
 );
-app.get('*', (_req, res) => res.sendFile(path.join(pub, 'index.html')));
+app.get('*', sendIndex);
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
@@ -43,7 +58,7 @@ app.use((err, _req, res, _next) => {
 });
 
 const server = app.listen(config.port, '0.0.0.0', async () => {
-  console.log(`English Learner chạy tại http://localhost:${config.port}  (model: ${config.ollamaModel}, ollama: ${config.ollamaUrl})`);
+  console.log(`English Learner v${build.version} (build ${build.id}) chạy tại http://localhost:${config.port}  (model: ${config.ollamaModel}, ollama: ${config.ollamaUrl})`);
   const h = await health();
   if (!h.ok) console.warn(`⚠ Chưa kết nối được Ollama: ${h.error}`);
   else if (!h.modelInstalled) console.warn(`⚠ Model "${config.ollamaModel}" chưa có trong Ollama. Có: ${h.models.join(', ')}`);

@@ -12,7 +12,28 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="English" />
+  <meta name="app-build" content="__BUILD__" />
   <link rel="stylesheet" href="/css/app.css" />
+  <script>
+    /* Chặn client kẹt phiên bản cũ: nếu mã build trong HTML (luôn tải mới từ server) khác mã đã lưu,
+       xoá service worker + cache cũ rồi tải lại đúng 1 lần để nhận toàn bộ tính năng mới. */
+    (function () {
+      var B = '__BUILD__';
+      window.APP_BUILD = B;
+      try {
+        var prev = localStorage.getItem('el_build');
+        if (prev === B) return;
+        localStorage.setItem('el_build', B);
+        var hasSW = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+        if (prev === null && !hasSW) return; // lần đầu vào app
+        window.__RESETTING__ = true;
+        var jobs = [];
+        if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+        if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+        Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <div id="app"><div class="boot"><div class="boot-logo">🦉</div><div class="spinner"></div></div></div>

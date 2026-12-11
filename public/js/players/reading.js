@@ -22,9 +22,9 @@ export default async function reading(body, lesson, attempt, H) {
   function preview() {
     fill(body, );
     const vocab = new Map(c.vocab.map((v) => [norm(v.word), v.vi]));
-    const passage = h('div', { class: 'passage' }, words.map((w, k) => {
+    const passage = h('div', { class: 'passage', 'data-tap': 'en' }, words.map((w, k) => {
       const vi = vocab.get(norm(w));
-      return h('span', { class: `w ${vi ? 'v' : ''}`, title: vi || '', onclick: vi ? () => toast(`${w.replace(/[.,!?]/g, '')} = ${vi}`) : null }, w, ' ');
+      return h('span', { class: `w ${vi ? 'v' : ''}`, title: vi || '' }, w, ' ');
     }));
     body.append(
       h('div', { class: 'card tight row' }, h('span', { style: 'font-size:2rem' }, c.emoji), h('div', null, h('b', null, c.title), h('div', { class: 'small muted' }, c.titleVi))),
@@ -129,7 +129,7 @@ export default async function reading(body, lesson, attempt, H) {
 
     async function show(r) {
       sfx.ok();
-      const passage = h('div', { class: 'passage' }, words.map((w, k) => h('span', { class: `w ${r.matched?.length ? (r.matched[k] ? 'hit' : 'miss') : ''}` }, w, ' ')));
+      const passage = h('div', { class: 'passage', 'data-tap': 'en' }, words.map((w, k) => h('span', { class: `w ${r.matched?.length ? (r.matched[k] ? 'hit' : 'miss') : ''}` }, w, ' ')));
       H.setProgress(1, total);
       fill(body, 
         h('div', { class: 'feedback ' + (r.score >= 0.8 ? 'good' : r.score >= 0.5 ? 'mid' : 'bad') },
@@ -181,8 +181,8 @@ export default async function reading(body, lesson, attempt, H) {
     });
     fill(body, 
       h('div', { class: 'sentence-no' }, `Đọc hiểu ${k + 1} / ${nQ}`),
-      h('div', { class: 'card', style: 'margin:8px 0 12px' }, c.sentences.join(' ')),
-      h('h2', { style: 'margin-bottom:4px' }, q.q), q.qVi ? h('div', { class: 'vi-text', style: 'margin-bottom:10px' }, q.qVi) : null, opts, fb);
+      h('div', { class: 'card', style: 'margin:8px 0 12px', 'data-tap': 'en' }, c.sentences.join(' ')),
+      h('h2', { style: 'margin-bottom:4px', 'data-tap': 'en' }, q.q), q.qVi ? h('div', { class: 'vi-text', style: 'margin-bottom:10px' }, q.qVi) : null, opts, fb);
   }
 
   // Tiếp tục bài làm dở
